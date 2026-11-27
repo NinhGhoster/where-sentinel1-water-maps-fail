@@ -1,0 +1,18 @@
+#!/bin/bash
+# Describe the held-out events (describe_heldout.py) and gather every finished
+# clean run into results/summary_clean.json (collect_results.py). Cheap; rerun
+# whenever more runs have finished.
+#   qsub scripts/summary_job.pbs
+#PBS -P PBS_PROJECT
+#PBS -q copyq
+#PBS -l ncpus=1
+#PBS -l mem=16GB
+#PBS -l walltime=00:30:00
+#PBS -l jobfs=40GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N summary
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+cd "$V/code"
+python scripts/describe_heldout.py --config configs/config.yaml
+python scripts/collect_results.py --config configs/config.yaml

@@ -1,0 +1,26 @@
+#!/bin/bash
+# Time UrbanSARFloods training with the chips held in memory (usf.py, cache) before
+# the 15 two-band runs: the cached chips are first checked against the files
+# (check_usf_cache.py), then the smallest and the largest network train for two
+# epochs each. Results and checkpoints go to node-local disk and are discarded, so
+# no run file on /scratch is touched; the per-epoch times are in the job log.
+#   qsub scripts/usf_speed_job.pbs
+#PBS -P PBS_PROJECT
+#PBS -q gpuhopper
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=120GB
+#PBS -l walltime=01:30:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l jobfs=200GB
+#PBS -l wd
+#PBS -N usf_speed
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+U=$(unpack_usf)
+CFG=$(job_config urbansarfloods="$U" results="$PBS_JOBFS/results")
+cd "$V/code"
+python scripts/smoke_test.py | tail -3
+python scripts/check_usf_cache.py --config "$CFG"
+for m in baseline_unet scalematched_unet; do
+  python src/train.py --config "$CFG" --model "$m" --data urbansarfloods --seed 0 --epochs 2
+done

@@ -1,0 +1,16 @@
+#!/bin/bash
+# Fetch the Typhoon Yagi scene with its provenance (scripts/fetch_yagi_scene.py).
+# Copy queue: has internet.
+#   qsub -W depend=afterok:<build_env id> scripts/fetch_yagi_job.pbs
+#PBS -P PBS_PROJECT
+#PBS -q copyq
+#PBS -l ncpus=1
+#PBS -l mem=8GB
+#PBS -l walltime=01:00:00
+#PBS -l jobfs=40GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N yagi_fetch
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+cd "$V/code"
+python scripts/fetch_yagi_scene.py

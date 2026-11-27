@@ -1,0 +1,28 @@
+#!/bin/bash
+# Train one model on UrbanSARFloods, then score it on the four test scenes.
+#   qsub -v MODEL=foundation_fullft,SEED=0 scripts/urban_job.pbs
+#   qsub -v MODEL=control_scratch,SEED=0,DATA=urbansarfloods_all scripts/urban_job.pbs   # all 8 bands
+# The training archive is unpacked into node-local disk (scripts/env.sh); the
+# test scenes are read from /scratch. Writes results/<model>_<data>_s<seed>.json
+# (training) and ..._test.json (test scenes). With the chips held in memory
+# (usf.py), a two-band epoch took 97 s for the baseline and 175 s for the size
+# control (usf_speed_job.pbs, 2026-10-13); the 15 two-band runs are submitted with
+# -l walltime to suit (3 h baseline, 5 h ResNet-50 and size control, 6 h LoRA).
+#PBS -P PBS_PROJECT
+#PBS -q gpuhopper
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=120GB
+#PBS -l walltime=12:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l jobfs=200GB
+#PBS -l wd
+#PBS -N usf
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+U=$(unpack_usf)
+CFG=$(job_config urbansarfloods="$U")
+cd "$V/code"
+python scripts/smoke_test.py | tail -3                 # the reader, the band mapping and the no-data rule
+DATA="${DATA:-urbansarfloods}"
+python src/train.py --config "$CFG" --model "$MODEL" --data "$DATA" --seed "${SEED:-0}" ${EPOCHS:+--epochs $EPOCHS}
+python scripts/eval_urbansarfloods.py --config "$CFG" --model "$MODEL" --data "$DATA" --seed "${SEED:-0}"

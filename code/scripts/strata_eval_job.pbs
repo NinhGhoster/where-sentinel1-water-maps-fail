@@ -1,0 +1,24 @@
+#!/bin/bash
+# Score every saved held-out-event model by land cover, terrain and event
+# (after stratify_job.pbs). DATA=cb_flood_events scores the clean retraining;
+# without it, the June checkpoints (results/*_flood_s1_ood_s*_best.pt).
+# The flood_s1 archive is unpacked into node-local disk (scripts/env.sh).
+#   qsub scripts/strata_eval_job.pbs
+#PBS -P PBS_PROJECT
+#PBS -q gpuhopper
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=120GB
+#PBS -l walltime=03:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l jobfs=100GB
+#PBS -l wd
+#PBS -N strata_eval
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+F=$(unpack_flood_s1)
+CFG=$(job_config flood_s1="$F")
+cd "$V/code"
+# MODEL and SEED (optional) score one network; on a CPU node every core is used (the PBS cluster sets
+# OMP_NUM_THREADS=1, which left a 48-core scoring job on one core on 2026-11-18)
+export OMP_NUM_THREADS=${PBS_NCPUS:-1} MKL_NUM_THREADS=${PBS_NCPUS:-1}
+python scripts/eval_stratified.py --config "$CFG" --data "${DATA:-flood_s1_ood}" ${MODEL:+--model "$MODEL"} ${SEED:+--seed "$SEED"}

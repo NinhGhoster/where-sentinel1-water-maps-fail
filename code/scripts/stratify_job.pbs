@@ -1,0 +1,19 @@
+#!/bin/bash
+# Land cover (ESA WorldCover 2021) and slope (Copernicus GLO-30) for every
+# held-out cross-region chip, from Microsoft Planetary Computer. Copy queue:
+# has internet. The chips are read from the packed archive; nothing is
+# unpacked. Resumes where it stopped if re-submitted.
+#   qsub scripts/stratify_job.pbs         (after download_flood_s1.pbs and build_env.pbs)
+#PBS -P PBS_PROJECT
+#PBS -q copyq
+#PBS -l ncpus=1
+#PBS -l mem=16GB
+#PBS -l walltime=10:00:00
+#PBS -l jobfs=40GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N strata
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+cd "$V/code"
+python scripts/smoke_test.py | tail -3                  # includes the ground-distance checks of the slope
+python scripts/stratify_flood_s1.py --config configs/config.yaml

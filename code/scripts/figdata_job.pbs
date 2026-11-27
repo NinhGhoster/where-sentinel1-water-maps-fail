@@ -1,0 +1,44 @@
+#!/bin/bash
+# The data behind three of the figures added on 2026-11-11 (PREREGISTRATION.md, amendment
+# of that day, which fixed the rules before these ran). CPU only, float32.
+#   qsub -N figdata_events -v STEP=events scripts/figdata_job.pbs
+#       scripts/describe_events.py -> results/events_map.json (every flood event, for the map);
+#       only the label chips and the two lists of the UrbanSARFloods archive are unpacked
+#   qsub -N figdata_chips  -v STEP=chips  scripts/figdata_job.pbs
+#       scripts/example_chips.py -> results/examples_by_setting.{npz,json} (one held-out chip per setting)
+#   qsub -N figdata_urban  -v STEP=urban  scripts/figdata_job.pbs
+#       scripts/example_urban.py -> results/examples_urban.{npz,json} (the Weihui tile); it needs the
+#       seed-0 UrbanSARFloods checkpoints of the priors control and the MoCo network, both inputs, and
+#       control_scratch_urbansarfloods_s0_test.json, copied from the Mac's backup of the Slurm cluster runs
+#       into $V/figures_in/ (kept apart from code/results/, which holds the PBS cluster's own runs)
+#PBS -P PBS_PROJECT
+#PBS -q normal
+#PBS -l ncpus=4
+#PBS -l mem=32GB
+#PBS -l walltime=01:00:00
+#PBS -l jobfs=100GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N figdata
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+cd "$V/code"
+case "${STEP:?set STEP=events, chips or urban}" in
+  events)
+    G="$PBS_JOBFS/usf_gt"
+    mkdir -p "$G"
+    tar -I pigz -xf "$V/data/urbansarfloods/urban_sar_floods.tar.gz" -C "$G" --wildcards '*_GT.tif' '*_dataset.txt'
+    python scripts/describe_events.py --usf-chips "$G/urban_sar_floods"
+    ;;
+  chips)
+    F=$(unpack_flood_s1)
+    CFG=$(job_config flood_s1="$F")
+    python scripts/example_chips.py --config "$CFG"
+    ;;
+  urban)
+    python scripts/example_urban.py --checkpoints "$V/figures_in"
+    ;;
+  *)
+    echo "unknown STEP '$STEP'" >&2
+    exit 1
+    ;;
+esac

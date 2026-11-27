@@ -1,0 +1,35 @@
+#!/bin/bash
+# One-epoch run of the baseline U-Net on each clean task (cb_flood_events,
+# cb_flood_id, cb_dfc), into node-local disk, so that a fault in the loaders,
+# the test scoring or the JSON stops here and not in 38 queued runs.
+#   qsub -W depend=afterok:<build_env id> scripts/canary_clean.pbs
+# Expected chips (ood_split.json): cb_flood_events train 3118, val 794, test 1088;
+# cb_flood_id 3000 / 1000 / 1000.
+#PBS -P PBS_PROJECT
+#PBS -q gpuhopper
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=120GB
+#PBS -l walltime=00:45:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l jobfs=100GB
+#PBS -l wd
+#PBS -N canary
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+F=$(unpack_flood_s1)
+G=$(unpack_dfc)
+CFG=$(job_config flood_s1="$F" dfc="$G" results="$PBS_JOBFS/results")
+cd "$V/code"
+for d in cb_flood_events cb_flood_id cb_dfc; do
+  python src/train.py --config "$CFG" --model baseline_unet --data "$d" --seed 0 --epochs 1
+done
+python - "$PBS_JOBFS/results" <<'PY'
+import json, sys, os
+for d in ("cb_flood_events", "cb_flood_id", "cb_dfc"):
+    r = json.load(open(os.path.join(sys.argv[1], f"baseline_unet_{d}_s0.json")))
+    t = r["test_scores"]
+    assert t is not None and t["iou"] is not None, d
+    assert r["selection_set"] == "validation", d
+    print(f"{d:16s} chips {r['task']['chips']}  val IoU {r['best_val']:.3f}  test IoU {t['iou']:.3f}")
+print("CANARY OK")
+PY

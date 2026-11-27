@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the article below."
+title: "Where Sentinel-1 water maps fail on unseen flood events: code and registered hypotheses"
+authors:
+  - family-names: Nguyen
+    given-names: Ha-Ninh
+  - family-names: Bui
+    given-names: Viet-Long
+  - family-names: Nguyen-Ngoc
+    given-names: Doanh
+license: MIT
+repository-code: "https://github.com/NinhGhoster/where-sentinel1-water-maps-fail"
+keywords:
+  - Sentinel-1
+  - flood mapping
+  - urban floods
+  - land cover
+  - foundation models
+  - pretraining
+date-released: "2026-11-27"
+preferred-citation:
+  type: article
+  title: "Where Sentinel-1 water maps fail on unseen flood events: land cover, terrain, input and pretraining"
+  authors:
+    - family-names: Nguyen
+      given-names: Ha-Ninh
+    - family-names: Bui
+      given-names: Viet-Long
+    - family-names: Nguyen-Ngoc
+      given-names: Doanh
+  year: 2026
+  notes: "Submitted to Remote Sensing of Environment"

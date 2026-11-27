@@ -1,0 +1,44 @@
+#!/bin/bash
+# Draw the paper's figures (figures/fig_*.py) from the results files. CPU only.
+#   qsub scripts/figures_job.pbs                        # the six figures added on 2026-11-11
+#   qsub -v FIGS="fig_design fig_iou_by_size" scripts/figures_job.pbs
+# Each figure is drawn twice: into results/figures/ (DejaVu Sans, 300 dpi: the draft's copy) and
+# into results/figures_journal/ (Liberation Sans, 500 dpi: the journal artwork). The PBS cluster has no
+# Liberation Sans, so the files of the Slurm cluster's are kept in $V/env/fonts/ and the scripts that use
+# figures/figstyle.py register them (FIG_FONT_DIR); the four earlier figures do not, and their
+# journal artwork is drawn on the Slurm cluster (scripts/slurm/figures.slurm). The summary of record is
+# made on the Slurm cluster too (scripts/slurm/summary.slurm): copy the Mac's
+# empirical_paper/results/summary_clean.json to $V/figures_in/ first. Afterwards copy the PNGs to
+# empirical_paper/figures/ and empirical_paper/figures/journal/.
+#PBS -P PBS_PROJECT
+#PBS -q normal
+#PBS -l ncpus=2
+#PBS -l mem=16GB
+#PBS -l walltime=00:30:00
+#PBS -l jobfs=20GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N figures
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+cd "$V/code"
+S="${SUMMARY:-$V/figures_in/summary_clean.json}"
+FIGS="${FIGS:-fig_events_map fig_design fig_iou_by_size fig_examples_by_setting fig_urban_examples fig_saliency}"
+
+draw() {      # draw <output folder>
+  local f
+  for f in $FIGS; do
+    case "$f" in
+      fig_yagi|fig_events_map|fig_examples_by_setting|fig_urban_examples) python "figures/$f.py" --out "$1" ;;
+      *) python "figures/$f.py" --summary "$S" --out "$1" ;;
+    esac
+  done
+}
+
+draw results/figures
+for f in $FIGS; do
+  grep -q figstyle "figures/$f.py" || { echo "$f does not read FIG_FONT_DIR: draw its journal artwork on the Slurm cluster" >&2; exit 1; }
+done
+(
+  export FIG_FONT="Liberation Sans" FIG_FONT_DIR="$V/env/fonts" FIG_DPI=500
+  draw results/figures_journal
+)

@@ -1,0 +1,16 @@
+#!/bin/bash
+# Robust MMFlood download via the PBS cluster copyq (async, has internet, survives logout).
+#   qsub scripts/download_mmflood.pbs
+#PBS -P PBS_PROJECT
+#PBS -q copyq
+#PBS -l ncpus=1
+#PBS -l mem=16GB
+#PBS -l walltime=10:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N mmflood_dl
+set -e
+module load python3/3.11.7
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/venv/bin/activate
+cd /scratch/PBS_PROJECT/PBS_USER/vinuni
+python -c "from torchgeo.datasets import MMFlood; [MMFlood(root='data/mmflood', split=s, download=True) for s in ('train','val','test')]; print('MMFLOOD_DOWNLOADED')"

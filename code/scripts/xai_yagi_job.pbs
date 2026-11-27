@@ -1,0 +1,24 @@
+#!/bin/bash
+# Saliency analysis (src/explain.py, every held-out chip with water) and
+# Typhoon Yagi case study (scripts/nv_case_study.py, on the scene fetched with
+# its provenance by fetch_yagi_job.pbs) of the clean retraining's seed-0 (or SEED)
+# foundation and random-init models; rescore_job.pbs runs the June versions.
+#   qsub -v DATA=cb_flood_events -W depend=afterok:<yagi fetch>:<the two seed-0 runs> scripts/xai_yagi_job.pbs
+#   qsub -N xai_yagi_s1 -v DATA=cb_flood_events,SEED=1 scripts/xai_yagi_job.pbs     # seeds 1 and 2, added 2026-10-14
+#PBS -P PBS_PROJECT
+#PBS -q gpuhopper
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=120GB
+#PBS -l walltime=01:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l jobfs=100GB
+#PBS -l wd
+#PBS -N xai_yagi
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+F=$(unpack_flood_s1)
+CFG=$(job_config flood_s1="$F")
+cd "$V/code"
+python src/explain.py --config "$CFG" --seed "${SEED:-0}" --data "${DATA:-cb_flood_events}" --max-chips 0
+python scripts/nv_case_study.py --config "$CFG" --data "${DATA:-cb_flood_events}" --seed "${SEED:-0}" \
+  --scene "$V/data/nv_yagi_2026-10-11.npz"

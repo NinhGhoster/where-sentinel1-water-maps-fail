@@ -1,0 +1,23 @@
+#!/bin/bash
+# Rerun the three Typhoon Yagi computations after nv_case_study.py was fixed to
+# report the water fraction of the scored pixels (it had divided by the whole
+# array, counting the unscored margin as dry, as June did; the old figure is
+# kept as water_fraction_of_whole_array), now with the share of water in each
+# 224-pixel tile. CPU only, so the normal queue. Then the figure:
+#   J=$(qsub scripts/yagi_cases_job.pbs)
+#   qsub -W depend=afterok:$J -v FIGS=fig_yagi scripts/figures_job.pbs
+#PBS -P PBS_PROJECT
+#PBS -q normal
+#PBS -l ncpus=4
+#PBS -l mem=16GB
+#PBS -l walltime=00:45:00
+#PBS -l jobfs=20GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N yagi_cases
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+cd "$V/code"
+python scripts/nv_case_study.py --config configs/config.yaml --data cb_flood_events \
+  --scene "$V/data/nv_yagi_2026-10-11.npz"                                  # the clean case study
+python scripts/nv_case_study.py --config configs/config.yaml               # June models, June array, linear
+python scripts/nv_case_study.py --config configs/config.yaml --input-db    # June models, June array, dB (June's run)

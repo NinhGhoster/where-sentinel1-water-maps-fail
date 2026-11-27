@@ -1,0 +1,23 @@
+#!/bin/bash
+# Diagnostic of label value 3 in the Kuro Siwo reference (PREREGISTRATION.md, note of 2026-11-12):
+# scripts/diag_label3.py over every chip and every saved network of the two Kuro Siwo tasks, and
+# the label values of DFC2020. It changes nothing; it writes results/label3_diagnostic.json.
+#   qsub scripts/diag_label3_job.pbs
+# On CPUs, when the GPU queue does not start it (the wide U-Net is slow there, so ask for a whole node):
+#   qsub -q normal -l ngpus=0 -l ncpus=48 -l mem=180GB -l walltime=03:00:00 scripts/diag_label3_job.pbs
+#PBS -P PBS_PROJECT
+#PBS -q gpuhopper
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=120GB
+#PBS -l walltime=01:00:00
+#PBS -l jobfs=100GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N diag_label3
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+F=$(unpack_flood_s1)
+G=$(unpack_dfc)
+CFG=$(job_config flood_s1="$F")
+cd "$V/code"
+python scripts/diag_label3.py --config "$CFG" --dfc "$G"

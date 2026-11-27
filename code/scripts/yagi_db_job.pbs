@@ -1,0 +1,20 @@
+#!/bin/bash
+# The June Typhoon Yagi computation, repeated for the record: June checkpoints,
+# June's scene array (data/nv_yagi.npz) and dB input, the mismatch the clean
+# case study removes. rescore_job.pbs was queued before it gained --input-db
+# (qsub copies a job script when it is submitted), so it ran this with linear
+# input instead. CPU only (nv_case_study.py runs on CPU), so the normal queue.
+#   qsub scripts/yagi_db_job.pbs
+# Writes results/nv_yagi_flood_s1_ood_db.json (+ _pred_ .npz, fig_ .png).
+#PBS -P PBS_PROJECT
+#PBS -q normal
+#PBS -l ncpus=4
+#PBS -l mem=16GB
+#PBS -l walltime=00:30:00
+#PBS -l jobfs=20GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N yagi_db
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+cd "$V/code"
+python scripts/nv_case_study.py --config configs/config.yaml --input-db

@@ -1,0 +1,67 @@
+# Central config for the empirical study (PLAN.md). Edit paths for your PBS cluster env.
+regimes: [urban, deltaic, coastal, mountainous]
+seeds: [0, 1, 2]                 # mean +/- SD over >=3 seeds
+label_budgets: [10, 50, 100, 500]   # chips per regime for the budget sweep
+
+paths:
+  sen1floods11: data/sen1floods11
+  mmflood:      /scratch/PBS_PROJECT/PBS_USER/vinuni/data/mmflood
+  # Datasets stay packed on /scratch (file-count quota); jobs unpack them into
+  # node-local disk and point these paths there (scripts/env.sh, job_config).
+  flood_s1:     /scratch/PBS_PROJECT/PBS_USER/vinuni/data/copernicus_flood   # Copernicus-Bench flood_s1 = Kuro Siwo chips; holds ood_split.json
+  flood_s1_zip: /scratch/PBS_PROJECT/PBS_USER/vinuni/data/copernicus_flood/flood_s1.zip   # the packed chips (scripts/download_flood_s1.pbs)
+  flood_s1_strata: /scratch/PBS_PROJECT/PBS_USER/vinuni/data/flood_s1_strata  # WorldCover + slope per held-out chip (strata.npz, manifest.json)
+  urbansarfloods: /scratch/PBS_PROJECT/PBS_USER/vinuni/data/urbansarfloods    # urban_sar_floods/ + testing_case_orig/ once unpacked
+  dfc:          /scratch/PBS_PROJECT/PBS_USER/vinuni/data/copernicus_dfc
+  kurosiwo:     data/kurosiwo
+  nv_testset:   data/nv_regime_testset   # frozen, versioned (PLAN P1 gate)
+  weights:      weights                  # HF foundation-model checkpoints
+  results:      results
+
+regime_label:                    # thresholds for src/regime_label.py
+  slope_mountain_deg: 10.0       # slope >= this -> mountainous (layover/shadow)
+  hand_floodplain_m:  15.0       # HAND <= this -> low floodplain
+  builtup_frac_urban: 0.30       # built-up area fraction -> urban double-bounce
+  cropland_frac_deltaic: 0.30    # cropland (paddy) fraction -> deltaic
+  coast_dist_km:      25.0       # distance to coast -> coastal proximity
+
+models:
+  baseline_unet:      {arch: unet, width: 32}     # ~10-30M params, from scratch
+  scalematched_unet:  {arch: unet, width: 160}    # param-count control (~194M, random init)
+  control_scratch:    {arch: foundation, encoder: resnet50, pretrained: false, lora: false}  # priors control: same arch, random init
+  foundation_lora:    {arch: foundation, encoder: resnet50, pretrained: true,  lora: true}    # S1 priors + LoRA
+  foundation_fullft:  {arch: foundation, encoder: resnet50, pretrained: true,  lora: false}   # S1 priors + full FT
+  foundation_softcon: {arch: foundation, encoder: resnet50, pretrained: true, lora: false, weights: softcon}  # robustness: SoftCon
+  foundation_decur:   {arch: foundation, encoder: resnet50, pretrained: true, lora: false, weights: decur}    # robustness: DeCUR
+
+# UrbanSARFloods (Zhao et al., 2024): flooded open vs flooded urban areas.
+urbansarfloods:
+  bands_checked: true            # 2026-10-11, data/urbansarfloods/inspect_urbansarfloods.txt (below)
+  ignore_index: 255
+  # 0-based band order, as Zhao et al. (2024) Fig. 1 shows it (their Sec. 3 text lists another):
+  #   0 pre-event coherence VH, 1 pre-event coherence VV, 2 co-event coherence VH, 3 co-event coherence VV,
+  #   4 pre-event intensity VH, 5 pre-event intensity VV, 6 post-event intensity VH, 7 post-event intensity VV
+  # Checked on the files: data_norm.txt means (coherence 0.19-0.32, intensity -14.6/-8.6/-14.3/-8.3 dB) and,
+  # over open-flood pixels, bands 6 and 7 fall to -22.4 and -17.7 dB while bands 4 and 5 barely move.
+  inputs:
+    post_intensity: {bands: [6, 7], roles: [vh, vv]}                     # primary: what the S1 encoders saw
+    all: {bands: [0, 1, 2, 3, 4, 5, 6, 7], roles: [null, null, null, null, vh, vv, vh, vv]}  # + pre-event and coherence
+  test_events: [20210727_Weihui, 20231201_Jubba_1, 20231201_Jubba_2, 20230609_NovaKakhovka]
+  epochs: 60
+  early_stop_patience: 15
+  batch_size: 8                 # 512 px chips: the 194M U-Net needs it; the same for every model
+  class_weight_power: 0.5        # weights = (1/frequency)^0.5, normalised to mean 1
+
+strata:                          # land-cover and terrain strata (src/strata.py)
+  steep_slope_deg: 10.0          # same threshold as regime_label.slope_mountain_deg
+
+train:
+  chip: 512
+  in_channels: 2                 # Sentinel-1 VV, VH
+  batch_size: 16
+  length: 8000                   # patches sampled per epoch
+  lr: 3.0e-4
+  pos_weight: 3.0                # mild BCE positive weight; balanced Tversky handles the rest
+  max_epochs: 150
+  early_stop_patience: 30
+  amp_dtype: bfloat16           # mixed precision; float16 (the Kuro Siwo runs) let the wide U-Net collapse (src/train.py)

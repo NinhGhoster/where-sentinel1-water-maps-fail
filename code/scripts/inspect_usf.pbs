@@ -1,0 +1,24 @@
+#!/bin/bash
+# Unpack UrbanSARFloods into node-local disk and inspect it before any
+# training: class folders, list formats, each band's range and its mean over
+# each label, and the test scenes. The report sets config
+# urbansarfloods.bands_checked (only once it confirms the band order).
+#   qsub scripts/inspect_usf.pbs          (after download_urbansarfloods.pbs and build_env.pbs)
+# Writes data/urbansarfloods/inspect_urbansarfloods.txt.
+#PBS -P PBS_PROJECT
+#PBS -q normal
+#PBS -l ncpus=4
+#PBS -l mem=16GB
+#PBS -l walltime=02:00:00
+#PBS -l jobfs=200GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N usf_inspect
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+D=$V/data/urbansarfloods
+U=$(unpack_usf)
+echo "unpacked: $(du -sh "$U/archive" | cut -f1); top of the archive:"
+find "$U/archive" -maxdepth 3 -type d | head -20
+cd "$V/code"
+python scripts/smoke_test.py | tail -3                   # the reader is checked before it reads the real files
+python scripts/inspect_urbansarfloods.py --root "$U" | tee "$D/inspect_urbansarfloods.txt"

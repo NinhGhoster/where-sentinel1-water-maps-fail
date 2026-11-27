@@ -1,0 +1,55 @@
+#!/bin/bash
+# UrbanSARFloods (Zhao, Xiong and Zhu, 2024; CC BY 4.0) from Hugging Face,
+# pinned to one commit, every large file checked against its SHA-256: the
+# training archive (38 GB, kept packed: jobs unpack it into their node-local
+# disk, scripts/env.sh unpack_usf) and the four full test scenes (31 GB).
+# Copy queue: has internet. Re-submitting skips the files already here.
+#   qsub scripts/download_urbansarfloods.pbs
+# On the Slurm cluster the same script runs under Slurm with another destination D.
+# Then lists the archive into $D/archive_listing.txt; scripts/inspect_usf.pbs
+# reads the bands and labels.
+#PBS -P PBS_PROJECT
+#PBS -q copyq
+#PBS -l ncpus=1
+#PBS -l mem=4GB
+#PBS -l walltime=10:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N usf_dl
+set -eo pipefail
+D="${D:-/scratch/PBS_PROJECT/PBS_USER/vinuni/data/urbansarfloods}"   # the Slurm cluster: scripts/slurm/download.slurm
+B=https://huggingface.co/datasets/S1Floodbenchmark/UrbanSARFloods_v1/resolve/0892ffa10cedb7ebd8456e1386b7a91615230429
+mkdir -p "$D"
+
+get() {  # get <path in the repository> <SHA-256, or - for a small file kept in git>
+  local out="$D/$1"
+  [ -f "$out" ] && { echo "have $1"; return; }
+  mkdir -p "$(dirname "$out")"
+  curl -L --fail --silent --show-error --retry 10 --retry-delay 30 -C - -o "$out.part" "$B/$1"
+  [ "$2" = "-" ] || echo "$2  $out.part" | sha256sum -c -
+  mv "$out.part" "$out"
+}
+
+T=testing_case_orig
+get urban_sar_floods.tar.gz 30ef889d410b5edd900a80361e867e656d77c98f313686ae3afc40ab08a6c1da
+get $T/20210727_Weihui/20210727_Weihui_SAR.tif 366945c6a865bf9a11863cf20ab2f445d7e596d91889b26c66a47addcbc82a39
+get $T/20210727_Weihui/20210727_Weihui_GT.tif 7f57c46dfe7aed68f6a85862faf7bbc8e1c9fd78f56de6aadb7565de3745172f
+get $T/20210727_Weihui/20210727_Weihui_GT.tfw -
+get $T/20230609_NovaKakhovka/20230609_NovaKakhovka_SAR.tif 1e77e6eb160f55a2f6a804dda9432e52e51eefb304b5cc0b84918dd07fef170d
+get $T/20230609_NovaKakhovka/20230609_NovaKakhovka_GT.tif 67f44d0ef828c4a7d9bf8437862edac1add25a5d4fb92556d50a79fec386c3f9
+get $T/20230609_NovaKakhovka/20230609_NovaKakhovka_SAR.tfw -
+get $T/20230609_NovaKakhovka/20230609_NovaKakhovka_GT.tfw -
+get $T/20231201_Jubba_1/20231201_Jubba_SAR.tif 30a8c8542a8765ff8c219c5454204a84d4352054fd94c1cb3ab290f0fd0f29ff
+get $T/20231201_Jubba_1/20231201_Jubba_1_GT.tif 88d9f3150714fd121b4a7820fdd3acf8fb4d24faedbe2c734353aee1daef7990
+get $T/20231201_Jubba_1/20231201_Jubba_SAR.tfw -
+get $T/20231201_Jubba_2/20231201_Jubba_2_SAR.tif 06839444e2a417b72a2ca8d0e81629ecbc68589797fbaeb89b6bb9360e576376
+get $T/20231201_Jubba_2/20231201_Jubba_2_GT.tif 907c2c9535d9cccc912324f2097b49b6fd1d7a7d1a225f935e68f9f50c7f974f
+get $T/20231201_Jubba_2/20231201_Jubba_2_SAR.tfw -
+
+if [ ! -f "$D/archive_listing.txt" ]; then
+  tar -I pigz -tvf "$D/urban_sar_floods.tar.gz" > "$D/archive_listing.txt.part"
+  mv "$D/archive_listing.txt.part" "$D/archive_listing.txt"
+fi
+echo "archive: $(wc -l < "$D/archive_listing.txt") entries; by folder:"
+awk '{print $NF}' "$D/archive_listing.txt" | awk -F/ '{p = $1; if (NF > 2) p = p "/" $2; if (NF > 3) p = p "/" $3; print p}' | sort | uniq -c | sort -rn | head -20
+grep -E "\.txt$" "$D/archive_listing.txt" | head

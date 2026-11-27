@@ -1,0 +1,27 @@
+#!/bin/bash
+# The PBS cluster GPU training job for the binary water tasks. Submit with variables:
+#   qsub -v MODEL=baseline_unet,DATA=cb_flood_events,SEED=0 scripts/pbs_job.pbs
+#   qsub -v MODEL=scalematched_unet,DATA=cb_dfc,SEED=1 scripts/pbs_job.pbs
+# cb_flood_events, cb_flood_id and cb_dfc are the clean tasks (epoch chosen on
+# validation, scored on test; scripts/submit_clean_matrix.sh submits them all);
+# flood_s1, flood_s1_ood and dfc are the June ones. The archives are unpacked
+# into node-local disk (scripts/env.sh).
+#PBS -P PBS_PROJECT
+#PBS -q gpuhopper
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=120GB
+#PBS -l walltime=04:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l jobfs=100GB
+#PBS -l wd
+#PBS -N s1flood
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+DATA="${DATA:-cb_flood_events}"
+case "$DATA" in
+  flood_s1*|cb_flood*) F=$(unpack_flood_s1); CFG=$(job_config flood_s1="$F") ;;
+  dfc|cb_dfc)          G=$(unpack_dfc);      CFG=$(job_config dfc="$G") ;;
+  *)                   CFG=$V/code/configs/config.yaml ;;
+esac
+cd "$V/code"
+python src/train.py --config "$CFG" --model "${MODEL:-baseline_unet}" --data "$DATA" --seed "${SEED:-0}"

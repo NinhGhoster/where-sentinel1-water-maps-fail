@@ -1,0 +1,25 @@
+#!/bin/bash
+# Download the pinned environment (requirements-pbs.txt) as wheels, once.
+# Copy queue: it has internet. build_env.pbs then installs them offline.
+#   qsub scripts/build_wheels.pbs
+# About 120 files on /scratch; the environment itself is never unpacked there.
+#PBS -P PBS_PROJECT
+#PBS -q copyq
+#PBS -l ncpus=1
+#PBS -l mem=8GB
+#PBS -l walltime=03:00:00
+#PBS -l jobfs=40GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N wheels
+set -eo pipefail
+module load python3/3.11.7
+V=/scratch/PBS_PROJECT/PBS_USER/vinuni
+W=$V/env/wheels_2026-10-11
+mkdir -p "$W"
+export TMPDIR=$PBS_JOBFS PIP_NO_CACHE_DIR=1
+python3 -m venv "$PBS_JOBFS/tools"
+P=$PBS_JOBFS/tools/bin/python
+$P -m pip install --quiet pip==26.1.2
+$P -m pip wheel --no-deps -w "$W" pip==26.1.2 -r "$V/code/requirements-pbs.txt"
+echo "wheels: $(ls "$W" | wc -l) files, $(du -sh "$W" | cut -f1)"

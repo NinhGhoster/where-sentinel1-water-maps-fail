@@ -1,0 +1,53 @@
+#!/bin/bash
+# Canary of the correction of 2026-11-16 (Kuro Siwo's invalid pixels, reference value 3, ignored;
+# PREREGISTRATION.md), so that a fault stops here and not in the 36 queued runs. Everything is
+# written to node-local disk. It runs the smoke test, then one epoch of the baseline, the priors
+# control and the MoCo network on the held-out-event task and of the baseline on the
+# in-distribution task, then the scores by setting and the saliency analysis on those one-epoch
+# networks. It checks that each run file names the ignored value and bfloat16, that the pass by
+# setting counts the pixels the diagnostic counted over the held-out chips (53,775,117 valid, of
+# them 7,755,371 water, and 816,371 invalid) and agrees with the run's test IoU, and that the
+# saliency analysis gives a share between 0 and 1 for both networks.
+#   qsub scripts/canary_label3.pbs
+#PBS -P PBS_PROJECT
+#PBS -q gpuhopper
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=120GB
+#PBS -l walltime=01:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l jobfs=100GB
+#PBS -l wd
+#PBS -N canary_l3
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+F=$(unpack_flood_s1)
+CFG=$(job_config flood_s1="$F" results="$PBS_JOBFS/results")
+cd "$V/code"
+python scripts/smoke_test.py
+for m in baseline_unet control_scratch foundation_fullft; do
+  python src/train.py --config "$CFG" --model "$m" --data cb_flood_events --seed 0 --epochs 1
+done
+python src/train.py --config "$CFG" --model baseline_unet --data cb_flood_id --seed 0 --epochs 1
+python scripts/eval_stratified.py --config "$CFG" --model baseline_unet --seed 0 --data cb_flood_events
+python src/explain.py --config "$CFG" --seed 0 --data cb_flood_events --max-chips 40
+python - "$PBS_JOBFS/results" <<'PY'
+import json, os, sys
+load = lambda name: json.load(open(os.path.join(sys.argv[1], name)))
+for tag in ("baseline_unet_cb_flood_events_s0", "control_scratch_cb_flood_events_s0",
+            "foundation_fullft_cb_flood_events_s0", "baseline_unet_cb_flood_id_s0"):
+    r = load(tag + ".json")
+    assert r["task"]["ignored_reference_value"] == 3, tag
+    assert r["test_scores"]["iou"] is not None and r["amp_dtype"] == "bfloat16", tag
+    print(f"{tag:40s} chips {r['task']['chips']}  val IoU {r['best_val']:.3f}  test IoU {r['test_scores']['iou']:.3f}  {r['device']}")
+s = load("baseline_unet_cb_flood_events_s0_strata.json")["strata"]["all"]
+t = load("baseline_unet_cb_flood_events_s0.json")["test_scores"]
+assert (s["pixels"], s["water_pixels"], s["invalid_pixels"]) == (53775117, 7755371, 816371), s
+assert t["tp"] + t["fn"] == 7755371, t                 # the run's test reference holds the same water pixels
+assert abs(s["iou"] - t["iou"]) < 1e-3, (s["iou"], t["iou"])
+x = load("xai_saliency_cb_flood_events_s0.json")
+assert all(m["chips"] > 0 and 0 <= m["energy_in_water"] <= 1 for m in x["models"].values()), x
+print("by setting, all:", s["iou"], "| test:", t["iou"], "| saliency:",
+      {k: round(v["energy_in_water"], 4) for k, v in x["models"].items()},
+      "| water share of those chips:", round(x["mean_water_fraction_of_those_chips"], 4))
+print("CANARY OK")
+PY

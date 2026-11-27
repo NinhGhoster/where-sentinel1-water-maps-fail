@@ -1,0 +1,18 @@
+#!/bin/bash
+# Saliency analysis of the cross-region models (src/explain.py).
+#   qsub scripts/explain_job.pbs
+#PBS -P PBS_PROJECT
+#PBS -q gpuhopper
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=120GB
+#PBS -l walltime=00:30:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l jobfs=100GB
+#PBS -l wd
+#PBS -N xai
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+F=$(unpack_flood_s1)
+CFG=$(job_config flood_s1="$F")
+cd "$V/code"
+python src/explain.py --config "$CFG" --seed 0

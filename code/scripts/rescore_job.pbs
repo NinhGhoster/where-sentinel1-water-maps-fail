@@ -1,0 +1,25 @@
+#!/bin/bash
+# Re-score the recovered June checkpoints into JSON: in-distribution and
+# cross-region flood_s1 and DFC2020 water (scripts/rescore_june.py), the
+# saliency analysis (src/explain.py, seed 0) and the Typhoon Yagi case study
+# (scripts/nv_case_study.py). Each should reproduce the June number it
+# replaces; the paper then quotes the JSON.
+#   qsub scripts/rescore_job.pbs      (after build_env, download_flood_s1 and download_dfc2020)
+#PBS -P PBS_PROJECT
+#PBS -q gpuhopper
+#PBS -l ngpus=1
+#PBS -l ncpus=12
+#PBS -l mem=120GB
+#PBS -l walltime=02:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l jobfs=100GB
+#PBS -l wd
+#PBS -N rescore
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+F=$(unpack_flood_s1)
+G=$(unpack_dfc)
+CFG=$(job_config flood_s1="$F" dfc="$G")
+cd "$V/code"
+python scripts/rescore_june.py --config "$CFG"
+python src/explain.py --config "$CFG" --seed 0
+python scripts/nv_case_study.py --config "$CFG" --input-db       # June computation, dB input (a mismatch), for the record

@@ -1,0 +1,27 @@
+#!/bin/bash
+# Copernicus-Bench flood_s1 (drawn from Kuro Siwo, not Sen1Floods11): the
+# archive torchgeo 0.8.1 downloads, from the same pinned commit, checked
+# against torchgeo's MD5. Copy queue: has internet. The June copy was
+# unpacked on /scratch (50,000 files) and expired; this one stays packed
+# (6.0 GB, one file) and each job unpacks it (scripts/env.sh, unpack_flood_s1).
+#   qsub scripts/download_flood_s1.pbs
+#PBS -P PBS_PROJECT
+#PBS -q copyq
+#PBS -l ncpus=1
+#PBS -l mem=4GB
+#PBS -l walltime=04:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N flood_s1_dl
+set -eo pipefail
+D="${D:-/scratch/PBS_PROJECT/PBS_USER/vinuni/data/copernicus_flood}"   # the Slurm cluster sets its own (scripts/slurm/download_flood.slurm)
+URL=https://hf.co/datasets/wangyi111/Copernicus-Bench/resolve/9d252acd3aa0e3da3128e05c6f028647f0e48e5f/l3_flood_s1/flood_s1.zip
+MD5=f4337fee5e90203c6d0c3efeb0b97b8a
+mkdir -p "$D"
+if [ ! -f "$D/flood_s1.zip" ]; then
+  curl -L --fail --silent --show-error --retry 10 --retry-delay 30 -C - -o "$D/flood_s1.zip.part" "$URL"
+  echo "$MD5  $D/flood_s1.zip.part" | md5sum -c -
+  mv "$D/flood_s1.zip.part" "$D/flood_s1.zip"
+fi
+unzip -l "$D/flood_s1.zip" | awk 'NR > 3 {print $4}' | awk -F/ 'NF > 1 {print $1 "/" $2}' | sort | uniq -c | sort -rn | head -8
+unzip -l "$D/flood_s1.zip" | tail -1

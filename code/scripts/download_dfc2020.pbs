@@ -1,0 +1,28 @@
+#!/bin/bash
+# Copernicus-Bench DFC2020 (Sentinel-1 and -2): the archive torchgeo 0.8.1
+# downloads, from the same pinned commit, checked against torchgeo's MD5.
+# Copy queue: has internet. The June copy was unpacked on /scratch (15,000
+# files) and expired; this one stays packed and each job unpacks it
+# (scripts/env.sh, unpack_dfc). On the Slurm cluster the same script runs under Slurm
+# with another destination D (scripts/slurm/download_dfc.slurm).
+#   qsub scripts/download_dfc2020.pbs
+#PBS -P PBS_PROJECT
+#PBS -q copyq
+#PBS -l ncpus=1
+#PBS -l mem=4GB
+#PBS -l walltime=04:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N dfc_dl
+set -eo pipefail
+D="${D:-/scratch/PBS_PROJECT/PBS_USER/vinuni/data/copernicus_dfc}"
+URL=https://hf.co/datasets/wangyi111/Copernicus-Bench/resolve/9d252acd3aa0e3da3128e05c6f028647f0e48e5f/l2_dfc2020_s1s2/dfc2020.zip
+MD5=f10ba017dab6f38b7a6857b169ea924b
+mkdir -p "$D"
+if [ ! -f "$D/dfc2020.zip" ]; then
+  curl -L --fail --silent --show-error --retry 10 --retry-delay 30 -C - -o "$D/dfc2020.zip.part" "$URL"
+  echo "$MD5  $D/dfc2020.zip.part" | md5sum -c -
+  mv "$D/dfc2020.zip.part" "$D/dfc2020.zip"
+fi
+unzip -l "$D/dfc2020.zip" | awk 'NR > 3 {print $4}' | awk -F/ 'NF > 1 {print $1 "/" $2}' | sort | uniq -c | sort -rn | head -8
+unzip -l "$D/dfc2020.zip" | tail -1
