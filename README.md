@@ -7,7 +7,7 @@ Code and registered hypotheses of the study
 > Environment*.
 
 The results files of every run, the derived data and the trained weights are archived on figshare:
-⟨figshare DOI⟩.
+https://doi.org/10.26188/35146075.
 
 Seven convolutional networks were trained identically on Sentinel-1 chips of 15 Kuro Siwo flood events and
 tested on five events kept out of training: a U-Net of 7.8 million parameters (the baseline), the
