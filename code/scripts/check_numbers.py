@@ -5,7 +5,7 @@
 Every expected value is derived here from the results files (summary_clean.json,
 heldout_events.json, nv_yagi_landcover_cb_flood_events.json, events_map.json,
 examples_urban.json, examples_by_setting.json, xai_examples_shares_cb_flood_events_s0.json,
-label3_diagnostic.json) and rounded as the draft rounds it. Table cells are compared exactly, in the row and column where
+label3_diagnostic.json, and the per-run strata files <network>_cb_flood_events_s<seed>_strata.json)\nand rounded as the draft rounds it. Table cells are compared exactly, in the row and column where
 the table names the network, setting or scene; values quoted in the text are
 looked for anywhere in the body (before the references), so a check of the text
 catches a number that has drifted from its source, not one placed in the wrong
@@ -17,13 +17,19 @@ import json
 import os
 import re
 
+# The first five of NET and COL are the networks of UrbanSARFloods and of the in-distribution split, in
+# the order their tables print them; the ImageNet control (2026-12-15) comes last.
 NET = {"U-Net (baseline)": "baseline_unet", "Wide U-Net (size control)": "scalematched_unet",
        "ResNet-50 U-Net, random weights (priors control)": "control_scratch",
        "ResNet-50 U-Net, MoCo": "foundation_fullft", "ResNet-50 U-Net, MoCo with LoRA": "foundation_lora",
-       "ResNet-50 U-Net, SoftCon": "foundation_softcon", "ResNet-50 U-Net, DeCUR": "foundation_decur"}
+       "ResNet-50 U-Net, SoftCon": "foundation_softcon", "ResNet-50 U-Net, DeCUR": "foundation_decur",
+       "ResNet-50 U-Net, ImageNet": "foundation_imagenet"}
 COL = {"Baseline": "baseline_unet", "Size control": "scalematched_unet", "Priors control": "control_scratch",
        "MoCo": "foundation_fullft", "MoCo with LoRA": "foundation_lora", "SoftCon": "foundation_softcon",
-       "DeCUR": "foundation_decur"}
+       "DeCUR": "foundation_decur", "ImageNet": "foundation_imagenet"}
+SENTINEL1 = ("foundation_fullft", "foundation_softcon", "foundation_lora", "foundation_decur")
+SUPPORT = 10_000                                   # water pixels; the registered support threshold
+words = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
 SETTING = {"All held-out pixels": "all", "Built-up": "built-up", "Cropland": "cropland", "Tree cover": "tree cover",
            "Grass and shrub": "grass and shrub", "Bare": "bare", "Herbaceous wetland": "herbaceous wetland",
            "Permanent water": "permanent water", "Steep terrain": "steep (slope >= 10 deg)",
@@ -111,13 +117,13 @@ def main():
         for col, v in want.items():
             c.cell(1, T[1], row[0], col, v, f"heldout_events.json event {row[0]}")
 
-    # Table 3 and 4.1: the held-out events (networks.cb_flood_events, effects.cb_flood_events)
+    # Table 4 and 4.2: the held-out events pooled (networks.cb_flood_events, effects.cb_flood_events)
     nets, eff = s["networks"]["cb_flood_events"], s["effects"]["cb_flood_events"]
     for label, m in NET.items():
         p = nets[m]["params_trainable"] / 1e6
-        c.cell(3, T[3], label, "Trainable parameters", f(p, 0 if p >= 100 else 1), f"networks.cb_flood_events.{m}")
+        c.cell(4, T[4], label, "Trainable parameters", f(p, 0 if p >= 100 else 1), f"networks.cb_flood_events.{m}")
         for k, col in (("iou", "IoU"), ("f1", "F1"), ("precision", "Precision"), ("recall", "Recall")):
-            c.cell(3, T[3], label, col, pm(nets[m][k], 4), f"networks.cb_flood_events.{m}.{k}")
+            c.cell(4, T[4], label, col, pm(nets[m][k], 4), f"networks.cb_flood_events.{m}.{k}")
     c.text(f"{f(nets['foundation_lora']['params_total'] / 1e6, 1)} million in all", "LoRA params_total")
     pre = {m: eff[f"pretraining ({m})"] for m in ("foundation_fullft", "foundation_softcon", "foundation_lora", "foundation_decur")}
     for m, e in pre.items():
@@ -133,8 +139,6 @@ def main():
     c.true(all(all(v > 0 for v in vb[m]["values"]) and vb[m]["mean"] > vb[m]["sd"] for m in ("foundation_fullft", "foundation_softcon")),
            "MoCo and SoftCon above the baseline with every seed and by more than the SD")
     c.text(f"by {f(vb['foundation_fullft']['mean'], 3)} and {f(vb['foundation_softcon']['mean'], 3)} IoU", "Discussion: MoCo and SoftCon over the baseline")
-    c.text(f"the best pretrained network led the baseline by {f(max(e['mean'] for e in vb.values()), 3)}",
-           "abstract: the best pretrained network over the baseline")
     c.text(f"{f(max(e['mean'] for e in vb.values()), 3)} IoU for the best pretrained network", "Conclusions: the best gain over the baseline")
     # 95% intervals of a mean over three seeds: mean +- t * sd / sqrt(3), t the 0.975 quantile of Student's t
     # with 2 degrees of freedom
@@ -157,52 +161,59 @@ def main():
            and vb["foundation_lora"]["mean"] < vb["foundation_lora"]["sd"],
            "LoRA above the baseline on average, below it with one seed, by less than its SD")
     c.text(f"by {pm(vb['foundation_lora'], 3)} on average", "versus baseline (LoRA)")
-    mo, pc = nets["foundation_fullft"], nets["control_scratch"]
-    c.true(all(a > b for k in ("precision", "recall") for a, b in zip(mo[k]["values"], pc[k]["values"])),
-           "MoCo: higher precision and higher recall than its priors control with every seed")
-    P, R = mo["precision"]["values"], mo["recall"]["values"]
-    hi, lo = P.index(max(P)), P.index(min(P))
-    c.text(f"one reached a precision of {f(P[hi], 3)} with a recall of {f(R[hi], 3)}, another a precision of {f(P[lo], 3)}"
-           f" with a recall of {f(R[lo], 3)}", "MoCo: the seeds of highest and lowest precision")
-    c.true(R[hi] < R[lo] and min(mo["precision"]["sd"], mo["recall"]["sd"]) > mo["iou"]["sd"],
-           "MoCo: seeds trade precision against recall, which vary more between seeds than IoU")
+    # (the sentence on how the MoCo seeds traded precision against recall was cut on 2026-12-15)
     iou = {m: nets[m]["iou"]["mean"] for m in NET.values()}
     c.true(min(iou, key=iou.get) == "control_scratch", "the priors control the weakest of the seven networks")
 
-    # Figure 3: IoU against size on the three test sets (networks.*)
-    p_lora = nets["foundation_lora"]["params_total"] / 1e6
-    c.text(f"({f(nets['control_scratch']['params_trainable'] / 1e6, 1)} million parameters; {f(p_lora, 1)} million with LoRA)",
-           "Figure 3 caption: sizes of the ResNet-50 U-Nets")
-    c.text(f"{round(nets['scalematched_unet']['params_trainable'] / nets['baseline_unet']['params_trainable'])} times larger than the baseline",
-           "Figure 3: the size control against the baseline")
+    # (The figure of IoU against size was dropped on 2026-12-15; its checks went with it.)
+    c.text(f"{round(nets['scalematched_unet']['params_trainable'] / nets['baseline_unet']['params_trainable'])} times larger",
+           "the size control against the baseline")
     for task in ("cb_flood_events", "cb_flood_id", "cb_dfc"):
         nt = s["networks"][task]
-        mean = lambda m: nt[m]["iou"]["mean"]
-        c.true(mean("scalematched_unet") < mean("baseline_unet"), f"Figure 3, {task}: the dashed line slopes downwards")
-        c.true(all(mean(m) > mean("control_scratch") for m in nt if m.startswith("foundation_")),
-               f"Figure 3, {task}: every pretrained network above the priors control")
-    for task in ("cb_flood_events", "cb_flood_id"):
-        nt = s["networks"][task]
-        c.true(nt["control_scratch"]["iou"]["mean"] < min(nt[m]["iou"]["mean"] for m in ("baseline_unet", "scalematched_unet")),
-               f"Figure 3, {task}: the priors control below both U-Nets")
+        c.true(nt["scalematched_unet"]["iou"]["mean"] < nt["baseline_unet"]["iou"]["mean"],
+               f"{task}: the size control below the baseline on average")
     c.text(f"(IoU {f(iou['control_scratch'], 3)})", "priors control IoU")
     c.text(f"({f(iou['baseline_unet'], 3)})", "baseline IoU")
     c.text(span(iou.values(), 3), "range of the seven networks' IoU on the held-out events")
 
-    # Table 4 and 4.2: the settings (strata)
+    # Table 3 and 4.1: the settings (strata)
     st = s["strata"]
     for label, k in SETTING.items():
-        c.cell(4, T[4], label, "Pixels (millions)", f(st[k]["pixels"] / 1e6, 1), f"strata.{k}.pixels")
-        c.cell(4, T[4], label, "Water pixels", f"{st[k]['water_pixels']:,}", f"strata.{k}.water_pixels")
+        c.cell(3, T[3], label, "Pixels (millions)", f(st[k]["pixels"] / 1e6, 1), f"strata.{k}.pixels")
+        c.cell(3, T[3], label, "Water pixels", f"{st[k]['water_pixels']:,}", f"strata.{k}.water_pixels")
         for col, m in COL.items():
-            c.cell(4, T[4], label, col, f(st[k]["iou"][m]["mean"], 3), f"strata.{k}.iou.{m}")
+            c.cell(3, T[3], label, col, f(st[k]["iou"][m]["mean"], 3), f"strata.{k}.iou.{m}")
     c.true(all(r["meets_support"] for r in st.values()), "every setting meets the support threshold")
     c.true(min(r["water_pixels"] for r in st.values()) == st["built-up"]["water_pixels"], "built-up has the fewest water pixels")
+    sbe = load("baseline_unet_cb_flood_events_s0_strata_by_event.json")["strata"]
+    ho = [e for e, d in ev["kuro_siwo"].items() if d["role"] == "held-out"]
+    near = lambda e, lon0, lon1, lat0, lat1: lon0 < ev["kuro_siwo"][e]["centre_lon"] < lon1 and lat0 < ev["kuro_siwo"][e]["centre_lat"] < lat1
+    where = {name: [e for e in ho if near(e, *b)] for name, b in
+             (("Spanish", (-10, 4, 36, 44)), ("Malagasy", (43, 51, -26, -11)), ("Croatian", (13, 20, 42, 47)))}
+    c.true(all(len(v) == 1 for v in where.values()), "one held-out event each in Spain, Madagascar and Croatia")
+    ewp = lambda e, k: sbe[f"event {e} | {k}"]["water_pixels"]
+    parts = []
+    for name, k, noun in (("Spanish", "built-up", "built-up water pixels"), ("Malagasy", "bare", "over bare ground"),
+                          ("Croatian", "tree cover", "under trees")):
+        e = where[name][0]
+        c.true(sum(ewp(x, k) for x in ho) == st[k]["water_pixels"], f"the events' {k} water pixels add up to the setting's")
+        c.true(ewp(e, k) == max(ewp(x, k) for x in ho) and ewp(e, k) > st[k]["water_pixels"] / 2,
+               f"the {name} event holds most of the {k} water")
+        parts.append(f"the {name} event {ewp(e, k):,} of the {st[k]['water_pixels']:,} {noun}")
+    c.text("The threshold counts pixels, not floods: " + parts[0].replace(" event ", " event holds ", 1) + ", " + ", ".join(parts[1:-1])
+           + " and " + parts[-1], "4.1: the sparse settings rest largely on one event each")
+    from itertools import product
+    bw = [ewp(e, "built-up") for e in ho]
+    below = sum(sum(d) < SUPPORT for d in product(bw, repeat=len(bw)))
+    c.text(f"in {below:,} of the {len(bw) ** len(bw):,} resamples of the bootstrap (Section 3.4) built-up land holds fewer than {SUPPORT:,} water pixels",
+           "4.1: resamples in which built-up land falls below the support threshold")
+    c.text("most of it in the Malagasy event", "Discussion: the bare ground mostly in Madagascar")
+    bu_share = [sbe[f"event {e} | built-up"]["pixels"] / sbe[f"event {e}"]["pixels"] for e in ho]
     rng = lambda ks: span([st[k]["iou"][m]["mean"] for k in ks for m in COL.values()], 3)
     for ks in (["built-up"], ["steep (slope >= 10 deg)"], ["bare", "herbaceous wetland", "permanent water"],
                ["cropland"], ["grass and shrub"], ["tree cover"]):
         c.text(rng(ks), f"IoU range in {ks}")
-    for k in ("built-up", "steep (slope >= 10 deg)"):
+    for k in ("built-up", "steep (slope >= 10 deg)", "cropland"):
         c.text(span([st[k]["iou"][m]["mean"] for m in COL.values()], 2), f"two-decimal IoU range in {k} (abstract)")
     gain = lambda k: st[k]["pretraining (foundation_fullft)"]
     for k in ("built-up", "steep (slope >= 10 deg)", "cropland", "grass and shrub", "event 275", "event 555"):
@@ -252,11 +263,231 @@ def main():
            f(st["event 555"]["iou"]["baseline_unet"]["mean"], 3), "Spain: priors control against baseline")
     c.text(f(st["event 1111006"]["iou"]["baseline_unet"]["mean"], 3), "baseline on the Malagasy event")
 
-    # Table 5 and 4.3: DFC2020 and the in-distribution split
+    # 4.1: the kinds of error by setting, from the per-run strata files (<network>_cb_flood_events_s<seed>_strata.json)
+    runs = {m: [load(f"{m}_cb_flood_events_s{sd}_strata.json")["strata"] for sd in (0, 1, 2)] for m in COL.values()}
+    far = lambda r: r["fp"] / (r["pixels"] - r["water_pixels"])
+    netmean = lambda k, fn: [sum(fn(r[k]) for r in runs[m]) / 3 for m in COL.values()]
+    share = lambda k: st[k]["water_pixels"] / st[k]["pixels"]
+    ST = "steep (slope >= 10 deg)"
+    c.text(f"{pct(share('built-up'), 1)} of the built-up pixels and {pct(share(ST), 1)} of the steep ones, against "
+           f"{pct(share('cropland'))} of cropland", "water share of built-up, steep and cropland pixels")
+    c.true(share("built-up") < 0.01, "water under 1% of the built-up pixels")
+    n_fa = sum(r["built-up"]["fp"] > r["built-up"]["fn"] for m in COL.values() for r in runs[m])
+    n_miss = sum(r[ST]["fn"] > r[ST]["fp"] for m in COL.values() for r in runs[m])
+    c.text(f"the false alarms outnumbered the missed water in {n_fa} of the {3 * len(COL)} runs", "built-up: runs with more false alarms than misses")
+    c.text(f"the missed water outnumbered the false alarms in {n_miss} of the {3 * len(COL)} runs", "steep: runs with more misses than false alarms")
+    c.true(n_fa > 10 and n_miss > 10, "most runs: false alarms in built-up land, misses on steep slopes")
+    fr = {k: netmean(k, far) for k in ("built-up", ST, "cropland")}
+    rg = lambda xs, d=1: f"{pct(min(xs), d)} to {pct(max(xs), d)}"
+    c.text(f"the networks mapped as water {rg(fr['built-up'])} of the dry built-up pixels", "built-up: share of dry pixels mapped as water")
+    c.text(f"than in cropland ({rg(fr['cropland'])})", "cropland: share of dry pixels mapped as water")
+    c.text(f"the share of dry steep pixels mapped as water, {rg(fr[ST])},", "steep: share of dry pixels mapped as water")
+    c.true(max(fr["built-up"]) < min(fr["cropland"]) and max(fr[ST]) < min(fr["cropland"]),
+           "built-up and steep: smaller share of dry pixels mapped as water than in cropland, for every network")
+    rec = lambda k: netmean(k, lambda r: r["recall"])
+    c.text(f"found only {rg(rec('built-up'), 0)} of the water", "built-up recall")
+    c.text(f"(precision {span(netmean('built-up', lambda r: r['precision']), 2)})", "built-up precision")
+    c.text(f"(recall {span(rec(ST), 2)})", "steep recall")
+    c.text(f"(precision {span(netmean(ST, lambda r: r['precision']), 2)})", "steep precision")
+    c.true(0.4 < sum(netmean(ST, lambda r: r["precision"])) / len(COL) < 0.6, "steep: about half of what was mapped as water was not")
+    c.text(f"(recall {span(rec('tree cover'), 2)})", "tree cover recall")
+    c.true(0.45 < min(rec("tree cover")) and max(rec("tree cover")) < 0.6, "under trees: about half of the water missed")
+    # 4.1: the other pretrained networks, gain over the priors control by setting (mean over seeds of the paired differences)
+    def g(m, k):
+        return [a[k]["iou"] - b[k]["iou"] for a, b in zip(runs[m], runs["control_scratch"])]
+    gm = lambda m, k: sum(g(m, k)) / 3
+    sets = [k for k in st if not k.startswith("event") and k != "all"]
+    c.text(f"with LoRA the gain on steep slopes ({f(gm('foundation_lora', ST), 3)}) exceeded those in cropland "
+           f"({f(gm('foundation_lora', 'cropland'), 3)}) and in grass and shrub ({f(gm('foundation_lora', 'grass and shrub'), 3)}) with every seed",
+           "LoRA: gain on steep slopes against cropland and grass and shrub")
+    c.true(all(s_ > max(c_, g_) for s_, c_, g_ in zip(g("foundation_lora", ST), g("foundation_lora", "cropland"), g("foundation_lora", "grass and shrub"))),
+           "LoRA: steep gain above the cropland and grass and shrub gains with every seed")
+    dw = [b_ > max(c_, g_) for b_, c_, g_ in zip(g("foundation_decur", "built-up"), g("foundation_decur", "cropland"), g("foundation_decur", "grass and shrub"))]
+    c.text(f"DeCUR gained more in built-up land ({f(gm('foundation_decur', 'built-up'), 3)}) than in either "
+           f"({f(gm('foundation_decur', 'cropland'), 3)} and {f(gm('foundation_decur', 'grass and shrub'), 3)}) with two of the three seeds",
+           "DeCUR: gain in built-up land against cropland and grass and shrub")
+    c.true(sum(dw) == 2, "DeCUR: built-up gain above both with two of the three seeds")
+    c.true(max(sets, key=lambda k: gm("foundation_lora", k)) == ST and max(sets, key=lambda k: gm("foundation_decur", k)) == "built-up",
+           "LoRA gained most on steep slopes and DeCUR in built-up land, of all settings")
+    # Discussion: the MoCo gain relative to the priors control
+    rel = lambda k: f"{f(100 * (st[k]['iou']['foundation_fullft']['mean'] / st[k]['iou']['control_scratch']['mean'] - 1), 0)}%"
+    c.text(f"the gain being {rel('built-up')} in built-up land, where it changed sign between seeds, and {rel(ST)} on steep slopes, "
+           f"against {rel('cropland')} in cropland and {rel('grass and shrub')} in grass and shrub", "MoCo gain relative to the priors control by setting")
+    c.true(min(gain("built-up")["values"]) < 0 < max(gain("built-up")["values"]), "built-up: the pretraining gain changed sign between seeds")
+    # 4.2 (2026-12-15): the ImageNet control and H8 (summary: effects.cb_flood_events, hypotheses)
+    ein = eff["pretraining (foundation_imagenet)"]
+    c.true(all(v > 0 for v in ein["values"]), "the ImageNet control above the priors control with every seed")
+    c.text(f"by {pm(ein, 3)}, about four fifths of the MoCo network's gain", "ImageNet against the priors control")
+    c.true(0.75 < ein["mean"] / pre["foundation_fullft"]["mean"] < 0.85, "the ImageNet gain about four fifths of the MoCo gain")
+    evb = eff["versus baseline (foundation_imagenet)"]
+    c.true(min(evb["values"]) < 0 < max(evb["values"]), "ImageNet against the baseline changes sign between seeds")
+    c.text(f"level with the baseline U-Net ({pm(evb, 3)}, changing sign between seeds)", "ImageNet against the baseline")
+    h8 = s["hypotheses"]["H8 MoCo against the ImageNet start on the held-out events"]
+    c.true(h8["outcome"] == "Sentinel-1 pretraining adds to the ImageNet start" and h8["every MoCo run above every ImageNet run"],
+           "H8 held, and every MoCo run above every ImageNet run")
+    mi = eff["versus ImageNet (foundation_fullft)"]
+    c.text(f"scored above the ImageNet control with every seed, by {pm(mi, 3)}", "H8: MoCo against ImageNet")
+    d1 = (load("foundation_fullft_cb_flood_events_s1.json")["test_scores"]["iou"]
+          - load("foundation_imagenet_cb_flood_events_s1.json")["test_scores"]["iou"])
+    c.true(abs(d1 - min(mi["values"])) < 1e-9, "seed 1 gives the narrowest MoCo lead over ImageNet")
+    c.text(f"by {pm(mi, 3)} but by only {f(d1, 4)} with seed 1", "H8: the narrowest seed")
+    c.text(f"Held narrowly, by {f(d1, 4)} with one seed", "Table 2: H8")
+    c.text(f"MoCo encoder led the ImageNet start with every seed by only {f(mi['mean'], 3)}", "contribution 3: MoCo against ImageNet")
+    c.text(f"{f(mi['mean'], 3)} with every seed", "Discussion: MoCo against ImageNet")
+    c.text(f"and ImageNet weights by {f(ein['mean'], 3)};", "abstract: the ImageNet gain")
+    sci, dci = eff["versus ImageNet (foundation_softcon)"], eff["versus ImageNet (foundation_decur)"]
+    c.true(all(v > 0 for v in sci["values"] + dci["values"]), "SoftCon and DeCUR above the ImageNet control with every seed")
+    c.text(f"by {pm(sci, 3)} and {pm(dci, 3)}", "SoftCon and DeCUR against ImageNet")
+    ub = load("event_uncertainty.json")
+    mib = ub["bootstrap"]["effects"]["foundation_fullft minus foundation_imagenet"]["all"]
+    c.true(mib["low"] < 0 < mib["high"], "the MoCo lead over ImageNet not above zero in every resample")
+    c.text(f"was {f(mib['low'], 3)} to {f(mib['high'], 3)} (the lead was positive in {pct(mib['p_above_zero'])} of them), and its mean over seeds was positive "
+           f"in only {words[ub['per_event']['foundation_fullft minus foundation_imagenet']['events_with_positive_mean']]} of the five events",
+           "H8 over events")
+    sib = ub["bootstrap"]["effects"]["foundation_softcon minus foundation_imagenet"]["all"]
+    c.true(abs(sib["p_above_zero"] - 3124 / 3125) < 1e-12, "SoftCon above ImageNet in all but one resample")
+    c.text(f"stayed above zero in all but one resample (interval {f(sib['low'], 3)} to {f(sib['high'], 3)})", "SoftCon against ImageNet over events")
+    c.text(f"SoftCon, {f(sci['mean'], 3)}, held in all but one", "Discussion: SoftCon against ImageNet")
+    bu = st["built-up"]
+    c.true(all(v > 0 for v in bu["pretraining (foundation_imagenet)"]["values"]) and all(v < 0 for v in bu["MoCo minus ImageNet"]["values"]),
+           "built-up: the ImageNet start gained more than the MoCo network with every seed")
+    gs = st["grass and shrub"]
+    c.true(all(v > 0 for v in gs["MoCo minus ImageNet"]["values"]), "grass and shrub: the MoCo network gained more than the ImageNet start with every seed")
+    c.text(f"({pm(bu['pretraining (foundation_imagenet)'], 3)} against {pm(bu['pretraining (foundation_fullft)'], 3)}) and less in grass and shrub "
+           f"({f(gs['pretraining (foundation_imagenet)']['mean'], 3)} against {f(gs['pretraining (foundation_fullft)']['mean'], 3)})", "ImageNet against MoCo by setting")
+
+    # 4.1 (2026-12-15): the classical rules, fitted on the training events (classical_fit.json) and scored on
+    # the held-out events in the networks' second pass (threshold_/change_cb_flood_events_strata.json)
+    fit = load("classical_fit.json")["rules"]
+    thr = load("threshold_cb_flood_events_strata.json")["strata"]
+    chg = load("change_cb_flood_events_strata.json")["strata"]
+    tf, cf = fit["threshold"], fit["change"]
+    c.true(tf["chosen_band"] == "VV" and cf["chosen_band"] == "VV", "both rules chose VV on validation")
+    c.text(f"chose VV and {f(tf['params']['t_db'], 1)} dB, with a validation IoU of {f(tf['bands']['VV']['val_iou'], 3)} "
+           f"against {f(tf['bands']['VH']['val_iou'], 3)} for VH", "threshold rule: polarisation, threshold, validation IoU")
+    c.text(f"Threshold rule (VV below {f(tf['params']['t_db'], 1)} dB)", "Table 4: the threshold rule's label")
+    c.true(cf["params"]["d_db"] == -20.0 and cf["params"]["t_db"] == tf["params"]["t_db"],
+           "change rule: same threshold, second threshold at the end of its search range (a fall of 20 dB)")
+    added = (chg["all"]["tp"] - thr["all"]["tp"]) + (chg["all"]["fp"] - thr["all"]["fp"])
+    c.true(chg["all"]["tp"] >= thr["all"]["tp"] and chg["all"]["fp"] >= thr["all"]["fp"], "the change rule only adds water")
+    c.text(f"differ from the threshold rule's in {added:,} of the {f(thr['all']['pixels'] / 1e6, 1)} million held-out pixels",
+           "change rule: pixels in which its map differs")
+    for label, k in SETTING.items():
+        c.cell(3, T[3], label, "Threshold", f(thr[k]["iou"], 3), f"threshold strata.{k}.iou")
+    for col, x in (("IoU", "iou"), ("F1", "f1"), ("Precision", "precision"), ("Recall", "recall")):
+        c.cell(4, T[4], f"Threshold rule (VV below {f(tf['params']['t_db'], 1)} dB)", col, f(thr["all"][x], 4), f"threshold all.{x}")
+    supported = [k for k in st if st[k]["meets_support"] and k != "all" and not k.startswith("event")]
+    low2 = sorted(supported, key=lambda k: thr[k]["iou"])[:2]
+    c.true(set(low2) == {"built-up", ST}, "H7: the threshold rule's two lowest settings are built-up land and steep terrain")
+    c.true(all(set(sorted(supported, key=lambda k: chg[k]["iou"])[:2]) == {"built-up", ST} for _ in [0]),
+           "H7: so are the change rule's")
+    c.true(all(set(sorted(supported, key=lambda k, m=m: sum(r[k]["iou"] for r in runs[m]) / 3)[:2]) == {"built-up", ST}
+               for m in COL.values()), "every network's two lowest settings are built-up land and steep terrain")
+    c.text(f"built-up land (IoU {f(thr['built-up']['iou'], 3)}) and steep terrain ({f(thr[ST]['iou'], 3)})",
+           "H7: the threshold rule's two lowest settings")
+    lead = lambda k: [sum(r[k]["iou"] for r in runs[m]) / 3 - thr[k]["iou"] for m in COL.values()]
+    c.text(f"led it by {span(lead('built-up'), 3)}, about as much as pooled, so that none exceeded an IoU of 0.12",
+           "networks against the threshold rule in built-up land")
+    c.true(max(sum(r["built-up"]["iou"] for r in runs[m]) / 3 for m in COL.values()) < 0.12, "every network below an IoU of 0.12 in built-up land")
+    c.text(f"Under trees the threshold rule found a third of the water (recall {f(thr['tree cover']['recall'], 3)})", "threshold recall under trees")
+    c.text(f"in tree cover (by {span(lead('tree cover'), 3)}), over bare ground ({span(lead('bare'), 3)}) and on steep slopes "
+           f"({span(lead(ST), 3)})", "networks against the threshold rule under trees, over bare ground and on steep slopes")
+    below = sum(x < 0 for x in lead("grass and shrub"))
+    c.text(f"in grass and shrub {words[below]} of the {words[len(COL)]} networks scored below it ({f(thr['grass and shrub']['iou'], 3)})",
+           "networks below the threshold rule in grass and shrub")
+    c.true(max(lead("tree cover") + lead("bare") + lead(ST)) > max(max(lead(k)) for k in supported if k not in ("tree cover", "bare", ST)),
+           "the networks led the threshold rule most under trees, over bare ground and on steep slopes")
+    c.text(f"the threshold rule scored {f(thr['all']['iou'], 3)}, {span(lead('all'), 3)} below the networks in the same pass",
+           "threshold rule pooled, against the networks")
+    c.text(f"precision ({f(thr['all']['precision'], 3)}) and a lower recall ({f(thr['all']['recall'], 3)})",
+           "threshold rule pooled precision and recall")
+    c.true(all(thr["all"]["precision"] > sum(r["all"]["precision"] for r in runs[m]) / 3 and
+               thr["all"]["recall"] < sum(r["all"]["recall"] for r in runs[m]) / 3 for m in COL.values()),
+           "the threshold rule: higher precision and lower recall than every network")
+    c.true(thr["tree cover"]["recall"] < 0.34 and min(rec("tree cover")) > 0.45,
+           "under trees the threshold found about a third of the water, the networks about half")
+    c.text(f"by only {span(lead('all'), 3)} IoU", "Discussion and Conclusions: the networks' pooled lead over the threshold")
+
+    # 4.1 and 4.2 (2026-12-15): the bootstrap over the five held-out events (event_uncertainty.json)
+    unc = load("event_uncertainty.json")
+    from math import comb
+    c.true(2 ** 3 == 8 and comb(6, 3) == 20, "three seeds agree by chance one time in eight; three runs above three, one in twenty")
+    c.text("all three seeds favour a given one by chance one time in eight, and every run of one lies above every run of the other one time in twenty",
+           "3.4: chance agreement of three seeds")
+    c.true(unc["consistency"] == "every event and setting total equals the _strata.json files",
+           "the per-event pass reproduces the counts of the strata files")
+    c.true(unc["resamples"]["equally_likely_draws"] == 3125, "3,125 equally likely resamples")
+    c.text("3,125", "the number of resamples")
+    bo = unc["bootstrap"]
+    who = list(COL.values()) + ["threshold"]
+    CB, CS = "cropland minus built-up", f"cropland minus {ST}"
+    con = lambda m, k: bo["contrasts"][m][k]
+    c.true(all(con(m, CB)["p_above_zero"] == 1 and con(m, CS)["p_above_zero"] == 1 for m in who),
+           "cropland above built-up land and above steep terrain in every resample, every network and the threshold rule")
+    c.text(f"were {f(min(con(m, CB)['low'] for m in who), 2)} and {f(min(con(m, CS)['low'] for m in who), 2)} at the least",
+           "the lowest lower ends of the two contrasts' intervals")
+    bi = bo["iou"]["baseline_unet"]
+    c.text(f"the 95% interval of the baseline's IoU over the resamples spanned {f(bi['built-up']['low'], 3)} to {f(bi['built-up']['high'], 3)}, "
+           f"and that of its pooled IoU {f(bi['all']['low'], 3)} to {f(bi['all']['high'], 3)}", "the baseline's intervals over events")
+    ef = lambda k: bo["effects"][k]["all"]
+    pg = ef("foundation_fullft minus control_scratch")
+    c.true(pg["p_above_zero"] == 1, "the MoCo gain above zero in every resample")
+    c.text(f"(interval {f(pg['low'], 3)} to {f(pg['high'], 3)})", "the MoCo gain's interval over events")
+    pe = unc["per_event"]["foundation_fullft minus control_scratch"]
+    c.true(all(pe[e]["every_seed_positive"] for e in unc["events"]), "the MoCo gain positive within each event with every seed")
+    c.text(f"it ranged from {span(unc['leave_one_out']['foundation_fullft minus control_scratch'].values(), 3)}",
+           "the MoCo gain with one event left out")
+    c.true(all(ef(f"{m} minus control_scratch")["p_above_zero"] == 1 for m in ("foundation_softcon", "foundation_lora", "foundation_decur")),
+           "the SoftCon, LoRA and DeCUR gains above zero in every resample")
+    sz_ = ef("scalematched_unet minus baseline_unet")
+    sev = unc["per_event"]["scalematched_unet minus baseline_unet"]
+    c.true(abs(sz_["p_above_zero"] - 1 / 3125) < 1e-12 and sev["events_with_positive_mean"] == 1 and sev["275"]["mean"] > 0,
+           "the size effect below zero in all but one resample, the one made of the Croatian event alone")
+    c.text("stayed below zero in all but one of the 3,125 resamples, the one that draws the Croatian event five times",
+           "the size effect over events")
+    c.text(f"(interval {f(sz_['low'], 3)} to {f(sz_['high'], 3)})", "the size effect's interval over events")
+    ct = ef("control_scratch minus threshold")
+    c.true(ct["low"] < 0 < ct["high"], "the priors control against the threshold rule: the interval includes zero")
+    c.text(f"(interval {f(ct['low'], 3)} to {f(ct['high'], 3)})", "the priors control against the threshold rule over events")
+    c.true(unc["per_event"]["control_scratch minus threshold"]["events_with_positive_mean"] == 2,
+           "the priors control below the threshold rule in three of the five events")
+
+    # Sections 2 and 3.5 (2026-12-15): the speckle of the chips and of the Yagi scene (speckle_stats.json), and
+    # the EMSR754 reference (yagi_emsr754_reference.json)
+    spk = load("speckle_stats.json")
+    tr7, yk = spk["kuro_siwo"]["train"]["median_cv"], spk["yagi"]
+    c.true(spk["chosen_k"] == 11, "the registered rule chose an 11 x 11 boxcar")
+    c.text(f"{f(tr7['VV']['7'], 2)} in VV and {f(tr7['VH']['7'], 2)} in VH", "median local CV of the training chips")
+    c.text(f"{f(yk['k1']['VV']['7'], 2)} and {f(yk['k1']['VH']['7'], 2)} in the scene as fetched", "median local CV of the scene")
+    c.text(f"{f(yk['k11']['VV']['7'], 2)} and {f(yk['k11']['VH']['7'], 2)} after an 11 × 11 boxcar", "median local CV after the boxcar")
+    c.true(min(spk["gap_to_training_chips"], key=spk["gap_to_training_chips"].get) == "k11", "11 is the window closest to the chips")
+    yr = load("yagi_emsr754_reference.json")["pixels_scored_tiles"]
+    scored_px = yr["not water"] + yr["flooded area"] + yr["permanent water"]
+    c.text(f"this leaves {scored_px:,} pixels, of which {yr['flooded area'] + yr['permanent water']:,} are water, and leaves out "
+           f"{yr['flood trace']:,} pixels of flood traces", "the scored part of the Yagi scene")
+
+    # 4.2 and 4.3: comparisons that do not rest on pairing the runs by seed
+    for task, pre_ in (("cb_flood_events", ("foundation_fullft", "foundation_lora", "foundation_softcon", "foundation_decur")),
+                       ("cb_dfc", ("foundation_fullft",)), ("cb_flood_id", ("foundation_fullft", "foundation_lora"))):
+        nt = s["networks"][task]
+        runs_of = lambda m: nt[m]["iou"]["values"]
+        c.true(all(min(runs_of(m)) > max(runs_of("control_scratch")) for m in pre_),
+               f"{task}: every run of a pretrained network above every run of the priors control")
+        c.true(max(runs_of("scalematched_unet")) > min(runs_of("baseline_unet")),
+               f"{task}: the best run of the size control above the weakest run of the baseline")
+    nr = lambda m: nets[m]["iou"]["values"]
+    c.true(min(nr("foundation_fullft")) > max(nr("baseline_unet"))
+           and all(min(nr(m)) < max(nr("baseline_unet")) for m in ("foundation_lora", "foundation_softcon", "foundation_decur",
+                                                                    "foundation_imagenet")),
+           "every MoCo run above every baseline run, which no other pretrained network did")
+    c.text(f"its best run ({f(max(nr('scalematched_unet')), 3)}) scored above the weakest run of the baseline ({f(min(nr('baseline_unet')), 3)})",
+           "size control: best run against the weakest baseline run")
+    # Discussion and abstract: the share of city in the Typhoon Yagi scene against the held-out events
+    c.text(f"no more than {f(100 * max(e['land_cover_share']['built-up'] for e in held['events'].values()), 1)}% of any event",
+           "largest built-up share of a held-out event")
+
+    # 4.2: DFC2020 and the in-distribution split (their table was dropped on 2026-12-15; the text quotes them)
     dfc, idn = s["networks"]["cb_dfc"], s["networks"]["cb_flood_id"]
-    for label, m in list(NET.items())[:5]:
-        c.cell(5, T[5], label, "DFC2020", pm(dfc[m]["iou"], 4) if m in dfc else "–", f"networks.cb_dfc.{m}")
-        c.cell(5, T[5], label, "Kuro Siwo, in-distribution split", pm(idn[m]["iou"], 4), f"networks.cb_flood_id.{m}")
     ed, ei = s["effects"]["cb_dfc"], s["effects"]["cb_flood_id"]
     c.text(pm(ed["pretraining (foundation_fullft)"], 4), "DFC2020 pretraining")
     c.text(pm(ed["size (scalematched_unet - baseline_unet)"], 4, absolute=True), "DFC2020 size")
@@ -272,25 +503,26 @@ def main():
     sz = ei["size (scalematched_unet - baseline_unet)"]
     c.text(pm(sz, 3, absolute=True), "in-distribution size")
     c.true(all(v < 0 for v in sz["values"]), "in-distribution size: negative with every seed")
-    c.text(f"Size lowered the IoU with every seed, by {pm(sz, 3, absolute=True)}", "in-distribution size, every seed")
+    c.text(f"size lowered it by {pm(sz, 3, absolute=True)}", "in-distribution size")
     c.text(span([idn[m]["iou"]["mean"] for m in idn], 3), "in-distribution IoU range")
     c.true(all(idn[m]["iou"]["mean"] > nets[m]["iou"]["mean"] for m in idn),
            "every network scored higher on the in-distribution split than on the held-out events")
-    c.text(f"than on the held-out events ({span(iou.values(), 3)})", "held-out IoU range beside the in-distribution one")
+    c.text(f"than on the held-out events ({span([iou[m] for m in idn], 3)})",
+           "held-out IoU range of the same networks beside the in-distribution one")
 
-    # Table 6 and 4.4: UrbanSARFloods, two bands
+    # Table 5 and 4.3: UrbanSARFloods, two bands (Table 6 until 2026-12-15)
     u = s["urbansarfloods"]["urbansarfloods"]
     hc = lambda x, cl: s["urbansarfloods"]["harness check"]["scores"][x][cl]["f1"]     # the float16 code check, one run
     c.true(u["support identical in every run"], "UrbanSARFloods support identical in every run")
     c.true(len(u["runs"]) == 15, "15 two-band runs")
     scene = None
-    for row in T[6][1:]:
+    for row in T[5][1:]:
         scene = row[0] or scene
         sc, cls = SCENE[scene], {"Open": "open flood", "Urban": "urban flood"}[row[1]]
-        rows = [T[6][0], [scene] + row[1:]]               # the scene cell is empty on its second row
-        c.cell(6, rows, scene, "Flooded pixels", f"{u['support'][sc][cls]:,}", f"support.{sc}.{cls}")
+        rows = [T[5][0], [scene] + row[1:]]               # the scene cell is empty on its second row
+        c.cell(5, rows, scene, "Flooded pixels", f"{u['support'][sc][cls]:,}", f"support.{sc}.{cls}")
         for col, m in list(COL.items())[:5]:
-            c.cell(6, rows, scene, col, f(u["networks"][m][sc][cls]["f1"]["mean"], 3), f"{m}.{sc}.{cls}.f1 ({row[1]})")
+            c.cell(5, rows, scene, col, f(u["networks"][m][sc][cls]["f1"]["mean"], 3), f"{m}.{sc}.{cls}.f1 ({row[1]})")
     pooled = lambda m, cls, k="f1": u["networks"][m]["pooled"][cls][k]
     sup = u["support"]
     c.text(f"{f(sup['20230609_NovaKakhovka']['open flood'] / 1e6, 1)} of {f(sup['pooled']['open flood'] / 1e6, 1)} million",
@@ -330,23 +562,27 @@ def main():
         c.text(f(pooled("foundation_lora", "urban flood", k)["mean"], 3), f"LoRA pooled urban {k}")
     c.true(min(min(r["scores"]["pooled"][cl]["errors_with_no_flood"] for cl in ("open flood", "urban flood"))
                for r in u["runs"]) > 0.97, "more than 97% of each flood class's errors against no flood, every run")
-    # the code check (float16, one run): per event in 4.4's first paragraph, pooled beside its bfloat16 repeat
+    # the code check (float16, one run): since 2026-12-15 the text states only where it fell short of
+    # Zhao et al.'s U-Net (urban floods at Jubba); its numbers are no longer quoted
     for cl in ("open flood", "urban flood"):
         c.text(f(pooled("baseline_unet", cl)["mean"], 3), f"baseline two-band pooled {cl}")
-        for x in ("20210727_Weihui", "Jubba, both scenes", "20230609_NovaKakhovka"):
-            c.text(f(hc(x, cl), 3), f"code check, {x} {cl}")
+    zhao = {("20210727_Weihui", "open flood"): 0.70, ("Jubba, both scenes", "open flood"): 0.55,
+            ("20230609_NovaKakhovka", "open flood"): 0.32, ("20210727_Weihui", "urban flood"): 0.10,
+            ("Jubba, both scenes", "urban flood"): 0.50, ("20230609_NovaKakhovka", "urban flood"): 0.04}
+    c.true([k for k, v in zhao.items() if hc(*k) < v] == [("Jubba, both scenes", "urban flood")],
+           "the code check fell short of Zhao et al.'s U-Net (their Tables 3 and 4) only for urban floods at Jubba")
 
-    # Table 7 and 4.4: all eight images (H4)
+    # Table 6 and 4.3: all eight images (H4; Table 7 until 2026-12-15)
     ua = s["urbansarfloods"]["urbansarfloods_all"]
     c.true(len(ua["runs"]) == 15 and ua["support identical in every run"], "15 eight-band runs sharing one support")
     scene = None
-    for row in T[7][1:]:
+    for row in T[6][1:]:
         scene = row[0] or scene
         sc, cls = SCENE[scene], {"Open": "open flood", "Urban": "urban flood"}[row[1]]
-        rows = [T[7][0], [scene] + row[1:]]
-        c.cell(7, rows, scene, "Flooded pixels", f"{ua['support'][sc][cls]:,}", f"eight bands support.{sc}.{cls}")
+        rows = [T[6][0], [scene] + row[1:]]
+        c.cell(6, rows, scene, "Flooded pixels", f"{ua['support'][sc][cls]:,}", f"eight bands support.{sc}.{cls}")
         for col, m in list(COL.items())[:5]:
-            c.cell(7, rows, scene, col, f(ua["networks"][m][sc][cls]["f1"]["mean"], 3), f"eight bands {m}.{sc}.{cls}.f1 ({row[1]})")
+            c.cell(6, rows, scene, col, f(ua["networks"][m][sc][cls]["f1"]["mean"], 3), f"eight bands {m}.{sc}.{cls}.f1 ({row[1]})")
     p8 = lambda m, cls, k="f1": ua["networks"][m]["pooled"][cls][k]
     two = lambda cls, k="f1": [pooled(m, cls, k)["mean"] for m in five]
     eight = lambda cls, k="f1": [p8(m, cls, k)["mean"] for m in five]
@@ -371,13 +607,8 @@ def main():
     c.true(all(nk < ua["networks"][m][sc]["open flood"]["f1"]["mean"] for m in five for sc in others),
            "eight images: Nova Kakhovka the hardest scene for open floods")
     d_open = u["support"]["pooled"]["open flood"] - ua["support"]["pooled"]["open flood"]
-    c.text(f"{d_open:,} fewer pixels of open flood ({f(100 * d_open / u['support']['pooled']['open flood'], 2)}%)",
-           "open-flood pixels left out with eight images")
+    c.true(0 < d_open < 0.001 * u["support"]["pooled"]["open flood"], "the eight-image input leaves out under 0.1% of the open-flood pixels")
     c.true(ua["support"]["pooled"]["urban flood"] == u["support"]["pooled"]["urban flood"], "the same urban pixels with either input")
-    r0 = next(r for r in ua["runs"] if r["model"] == "baseline_unet" and r["seed"] == 0)
-    c.text(f"{f(r0['scores']['pooled']['open flood']['f1'], 3)} for open and {f(r0['scores']['pooled']['urban flood']['f1'], 3)}"
-           f" for urban floods, close to the code check's {f(hc('pooled', 'open flood'), 3)} and {f(hc('pooled', 'urban flood'), 3)}",
-           "bfloat16 repeat of the code check")
     h4 = next(iter(ua["hypotheses"].values()))
     pa = h4["(a) every network's pooled urban-flood F1 higher with eight bands"]
     pb = h4["(b) with eight bands, pretraining gain larger for urban than for open floods"]
@@ -400,77 +631,128 @@ def main():
     c.text(pm(e8["size, urban flood"], 3, absolute=True), "eight images: size, urban floods")
     c.true(not all(v < 0 for v in e8["size, urban flood"]["values"]), "eight images: size for urban floods not negative with every seed")
     c.text(f"from {between(two('urban flood'))} to {between(eight('urban flood'))}, a gain larger", "Discussion: urban F1, two against eight images")
-    c.text(span([u["networks"][m]["20210727_Weihui"]["open flood"]["f1"]["mean"] for m in five], 2), "Weihui open F1 range")
-    c.text(span([u["networks"][m]["20230609_NovaKakhovka"]["open flood"]["f1"]["mean"] for m in five], 2), "Nova Kakhovka open F1 range (2 d.)")
     c.text(span([u["networks"][m]["20230609_NovaKakhovka"]["open flood"]["f1"]["mean"] for m in five], 3), "Nova Kakhovka open F1 range (3 d.)")
     for m in ("foundation_fullft", "baseline_unet", "foundation_lora"):
         for cl in ("open flood", "urban flood"):
             c.text(f(pooled(m, cl)["mean"], 3), f"pooled {cl} F1 of {m}")
 
-    # 4.5 and 4.6: saliency and the Typhoon Yagi scene, three seeds (seed 0 in the Yagi figure and its paragraph)
+    # 4.2: the attribution analysis, three seeds (its figure was dropped on 2026-12-15)
     x = s["saliency, every seed"]
     c.true(x["seeds"] == [0, 1, 2], "saliency for seeds 0 to 2")
     nchips = {v for ch in x["chips"].values() for v in ch.values()}
     c.true(len(nchips) == 1, "saliency on the same chips for both networks with every seed")
-    c.text(f"The {min(nchips):,} held-out chips with at least 50 water pixels", "saliency chips")
-    c.text(f"over all {min(nchips):,} chips", "saliency chips (Figure 9 caption)")
+    c.text(f"{min(nchips):,} held-out chips with at least 50 water pixels", "saliency chips")
     c.text(pct(x["water share of the chips"]["mean"]), "saliency: water share of the chips")
     ew = {m: f"{f(100 * e['mean'], 1)} ± {f(100 * e['sd'], 1)}%" for m, e in x["energy in water"].items()}
-    for m, v in ew.items():
-        c.text(v, f"saliency share, {m}")
+    c.text(f"{ew['foundation_fullft']} against {ew['control_scratch']}", "saliency shares, MoCo against its control")
     c.text(f"from {ew['control_scratch']} to {ew['foundation_fullft']}", "saliency, Discussion")
     p = x["pretraining (foundation_fullft minus control_scratch)"]
     c.text(f"{f(100 * p['mean'], 1)} ± {f(100 * p['sd'], 1)} percentage points", "saliency: pretraining")
     c.true(all(v > 0 for v in p["values"]), "saliency: pretraining raises the share with every seed")
-    # Figure 9: the six example chips of seed 0 (xai_examples_shares_cb_flood_events_s0.json), in the order they are read
-    xe = xex["share of saliency inside the reference water"]
-    ws, inv = xex["water share of each chip"], xex["invalid pixels of each chip"]
-    c.true(xex["chips"] == 6 == len(ws) == len(xe["foundation_fullft"]) == len(xe["control_scratch"]), "Figure 9: six chips")
-    order = sorted(range(6), key=lambda i: ws[i])
-    little, wet, river = sorted(order[:4]), order[5], order[4]
-    c.true(little == [0, 1, 2, 3] and wet == 4 and river == 5, "Figure 9: the first four chips hold the least water, the fifth the most")
-    sh = lambda m, ix: [xe[m][i] for i in ix]
-    w4 = [ws[i] for i in little]
-    c.text(f"({pct(min(w4))} to {pct(max(w4))} of their pixels)", "Figure 9: water share of the four chips")
-    c.text(f"placed {pct(min(sh('foundation_fullft', little)))} to {pct(max(sh('foundation_fullft', little)))} of its saliency inside the water"
-           f" and the control {pct(min(sh('control_scratch', little)))} to {pct(max(sh('control_scratch', little)))}",
-           "Figure 9: saliency shares in the four chips")
-    c.true(all(a > b for a, b in zip(sh("foundation_fullft", little), sh("control_scratch", little))),
-           "Figure 9: MoCo above its control in each of the four chips")
-    c.text(f"which is {pct(ws[wet])} water", "Figure 9: water share of the fifth chip")
-    c.text(f"({pct(xe['foundation_fullft'][wet])} and {pct(xe['control_scratch'][wet])})", "Figure 9: saliency shares in the fifth chip")
-    c.text(f"placed {pct(xe['foundation_fullft'][river])} and the control {pct(xe['control_scratch'][river])}, against a water share of"
-           f" {pct(ws[river])}", "Figure 9: the sixth chip")
-    c.true([i for i in range(6) if inv[i]] == [wet], "Figure 9: only the fifth chip holds invalid pixels")
-    c.text(f"({inv[wet]:,} pixels)", "Figure 9: invalid pixels of the fifth chip")
-    ys = s["yagi, every seed"]
-    c.true(ys["seeds"] == [0, 1, 2] and ys["land cover seeds"] == [0, 1, 2], "Yagi for seeds 0 to 2")
-    wf = ys["water fraction"]
-    c.text(f"mapped {pct(wf['foundation_fullft']['values'][1])} and {pct(wf['foundation_fullft']['values'][2])}", "Yagi MoCo seeds 1 and 2")
-    c.text(f"controls {pct(wf['control_scratch']['values'][1])} and {pct(wf['control_scratch']['values'][2])}", "Yagi controls seeds 1 and 2")
-    for m in ("foundation_fullft", "control_scratch"):
-        c.text(f"{f(100 * wf[m]['mean'], 0)} ± {f(100 * wf[m]['sd'], 0)}%", f"Yagi water share over seeds, {m}")
-    allw = wf["foundation_fullft"]["values"] + wf["control_scratch"]["values"]
-    c.text(f"({pct(min(allw))} to {pct(max(allw))})", "Yagi range over the six networks")
-    more = [a > b for a, b in zip(wf["foundation_fullft"]["values"], wf["control_scratch"]["values"])]
-    c.true(more.count(True) == 2, "Yagi: MoCo above its control with two seeds")
-    n = s["nv_yagi_cb_flood_events.json"]
-    for m in ("foundation_fullft", "control_scratch"):
-        c.text(pct(n["water_fraction"][m]), f"Yagi water share, {m}")
-        c.text(str(n["tile_counts"][m]["over_90pct_water"]), f"Yagi tiles over 90%, {m}")
-        c.text(str(n["tile_counts"][m]["under_10pct_water"]), f"Yagi tiles under 10%, {m}")
-    c.text(f"{n['tile_counts']['foundation_fullft']['tiles']} whole tiles", "Yagi tiles")
-    c.text(f"{f(n['pixels_scored'] / 1e6, 1)} million pixels", "Yagi pixels scored")
-    g = yagi["groups"]
-    for k in ("built-up", "tree cover", "cropland", "permanent water"):
-        c.text(pct(g[k]["share_of_scene"]), f"Yagi share of {k}")
-    c.text(pct(g["herbaceous wetland"]["share_of_scene"], 2), "Yagi herbaceous wetland share")
-    rest = [k for k in g if k not in ("permanent water", "herbaceous wetland")]
-    for m, d in (("foundation_fullft", 1), ("control_scratch", 0)):
-        w = {k: g[k]["mapped_as_water"][m] for k in rest}
-        c.text(pct(min(w.values())), f"Yagi lowest share mapped as water, {m} ({min(w, key=w.get)})")
-        c.text(pct(max(w.values())), f"Yagi highest share mapped as water, {m} ({max(w, key=w.get)})")
-        c.text(pct(g["permanent water"]["mapped_as_water"][m], d), f"Yagi permanent water mapped as water, {m}")
+
+    # 4.4 and Section 5 (2026-12-15): the Typhoon Yagi scene against EMSR754 (yagi_emsr754_eval.json)
+    ye = load("yagi_emsr754_eval.json")
+    raw_v, filt_v = ye["versions"]
+    c.true(ye["boxcar_k"] == 11 and filt_v == "boxcar 11", "the filtered scene is the 11 x 11 boxcar's")
+    c.true(ye["region_pixels"] == scored_px and ye["water_pixels"] == yr["flooded area"] + yr["permanent water"],
+           "the evaluation scores the pixels of the reference")
+    yn = {m: ye["networks"][m] for m in COL.values() if m in ye["networks"]}
+    c.true(len(yn) == len(COL) and all(sorted(v) == ["0", "1", "2"] for v in yn.values()), "every network and seed scored on the scene")
+    ym = lambda m, v, k, g="all": sum(yn[m][sd][v][g][k] for sd in yn[m]) / len(yn[m])
+    yt = lambda m, v, k: sum(yn[m][sd][v][k] for sd in yn[m]) / len(yn[m])
+    th = {v: ye["threshold"][v]["scores"] for v in (raw_v, filt_v)}
+    TL = f"Threshold rule (VV below {f(tf['params']['t_db'], 1)} dB)"
+    for vl, v in (("unfiltered", raw_v), ("filtered", filt_v)):
+        c.cell(7, T[7], TL, f"IoU, {vl}", f(th[v]["all"]["iou"], 3), f"Yagi threshold {v} IoU")
+        c.cell(7, T[7], TL, f"False alarm rate, {vl}", f(th[v]["all"]["false_alarm_rate"], 3), f"Yagi threshold {v} false alarm rate")
+        c.cell(7, T[7], TL, f"Flooded area found, {vl}", f(th[v]["flooded area recall"], 3), f"Yagi threshold {v} flooded area")
+        for label, m in NET.items():
+            c.cell(7, T[7], label, f"IoU, {vl}", f(ym(m, v, "iou"), 3), f"Yagi {m} {v} IoU")
+            c.cell(7, T[7], label, f"False alarm rate, {vl}", f(ym(m, v, "false_alarm_rate"), 3), f"Yagi {m} {v} false alarm rate")
+            c.cell(7, T[7], label, f"Flooded area found, {vl}", f(yt(m, v, "flooded area recall"), 3), f"Yagi {m} {v} flooded area")
+    nets_ = list(yn)
+    runs_ = lambda v: [yn[m][sd][v]["all"]["iou"] for m in nets_ for sd in yn[m]]
+    c.text(f"averaged {span([ym(m, raw_v, 'iou') for m in nets_], 3)} over seeds, and ranged from {span(runs_(raw_v), 3)} for single runs",
+           "Yagi: networks' IoU unfiltered")
+    c.text(f"(recall {span([ym(m, raw_v, 'recall') for m in nets_], 3)})", "Yagi: networks' recall unfiltered")
+    fa = [ym(m, raw_v, "false_alarm_rate") for m in nets_]
+    sh = [yt(m, raw_v, "share of scored tiles mapped as water") for m in nets_]
+    c.text(f"mapped as water {pct(min(fa))} to {pct(max(fa))} of the dry pixels, and {pct(min(sh))} to {pct(max(sh))} of all pixels in the {ye['tiles']} tiles",
+           "Yagi: false alarms and water share unfiltered")
+    c.text(f"scored {f(th[raw_v]['all']['iou'], 3)} and mapped {pct(th[raw_v]['all']['false_alarm_rate'], 1)} of the dry pixels as water",
+           "Yagi: the threshold rule unfiltered")
+    ybu = th[raw_v]["built-up"]["pixels"] / ye["region_pixels"]
+    c.text(f"Built-up land made up {pct(ybu)} of the scored pixels, against at most {pct(max(bu_share), 1)} of any held-out event",
+           "4.4: built-up share of the Yagi scene and of the held-out events")
+    c.text(f"its city, which covers {pct(ybu)} of the scored pixels", "Discussion: built-up share of the Yagi scene")
+    c.true(0.45 < ybu < 0.55, "Conclusions: about half of the Yagi scene built-up")
+    c.text("another processing chain, about half of it built-up", "Conclusions: about half of the scene built-up")
+    bfr = [ym(m, raw_v, "false_alarm_rate", "built-up") for m in nets_]
+    c.text(f"networks that mapped {pct(min(bfr))} to {pct(max(bfr))} of the dry built-up pixels as water", "4.4: built-up false alarms, scene as fetched")
+    c.text(f"it averages over {ye['boxcar_k'] * 10} m without regard to edges", "4.4: the reach of the boxcar on 10 m pixels")
+    c.true(yk["k11"]["VV"]["7"] - tr7["VV"]["7"] > 0.02 and abs(yk["k11"]["VH"]["7"] - tr7["VH"]["7"]) < 0.005
+           and spk["gap_to_training_chips"]["k11"] < spk["gap_to_training_chips"]["k9"],
+           "after the boxcar VV still rougher than the training chips, VH matched, and the gap still shrinking at k = 11")
+    c.text(f"make up {pct(yr['permanent water'] / (yr['flooded area'] + yr['permanent water']))} of the reference water",
+           "Yagi: permanent water's share of the reference water")
+    fr = [yt(m, raw_v, "flooded area recall") for m in nets_]
+    c.text(f"it found {pct(th[raw_v]['flooded area recall'])}, against {pct(min(fr))} to {pct(max(fr))} for the networks",
+           "Yagi: flooded area found, threshold against networks")
+    better = [m for m in nets_ if ym(m, filt_v, "false_alarm_rate") < ym(m, raw_v, "false_alarm_rate")
+              and ym(m, filt_v, "iou") > ym(m, raw_v, "iou")]
+    c.text(f"{words[len(better)]} of the {words[len(nets_)]} networks raised fewer false alarms and scored a higher mean IoU, "
+           f"{span([ym(m, filt_v, 'iou') for m in better], 3)}", "Yagi: networks better after filtering")
+    c.text(f"({span([yt(m, filt_v, 'flooded area recall') for m in nets_], 3)} of the flooded area for all {words[len(nets_)]})",
+           "Yagi: flooded area found after filtering")
+    bfa = lambda v, ms: [ym(m, v, "false_alarm_rate", "built-up") for m in ms]
+    c.true(set(nets_) - set(better) == {"scalematched_unet"}, "the wide U-Net the one network not better after filtering")
+    c.text(f"the false alarm rate of these {words[len(better)]} fell from between {f(min(bfa(raw_v, better)), 3)} and {f(max(bfa(raw_v, better)), 3)} "
+           f"to between {f(min(bfa(filt_v, better)), 3)} and {f(max(bfa(filt_v, better)), 3)}, while that of the wide U-Net rose from "
+           f"{f(ym('scalematched_unet', raw_v, 'false_alarm_rate', 'built-up'), 3)} to {f(ym('scalematched_unet', filt_v, 'false_alarm_rate', 'built-up'), 3)}",
+           "Yagi: built-up false alarm rate before and after filtering")
+    avg = lambda v: sum(ym(m, v, "iou") for m in nets_) / len(nets_)
+    closed = (avg(filt_v) - avg(raw_v)) / (th[raw_v]["all"]["iou"] - avg(raw_v))
+    c.text(f"raised the IoU from {f(avg(raw_v), 3)} to {f(avg(filt_v), 3)}, closing {pct(closed)} of the gap", "Yagi: the gap closed on average")
+    c.text(f"closed only {pct(closed)} of the gap on average", "contribution 4 and Conclusions: the gap closed")
+    perm = [yn[m][sd][raw_v]["permanent water"]["recall"] for m in nets_ for sd in yn[m]]
+    c.true(min(perm) > th[raw_v]["permanent water"]["recall"], "every run found more of the permanent water than the threshold rule")
+    c.text(f"it found {pct(th[raw_v]['permanent water']['recall'])} of them, but every run of every network found more, at least {pct(min(perm))}",
+           "Yagi: permanent water found")
+    readable = [g for g, v in th[raw_v].items() if isinstance(v, dict) and g not in ("all", "permanent water") and v["water_pixels"] >= SUPPORT]
+    c.true(sorted(readable) == ["cropland", "grass and shrub", "tree cover"] and all(
+        th[raw_v][g]["iou"] > max(yn[m][sd][raw_v][g]["iou"] for m in nets_ for sd in yn[m]) for g in readable),
+           "the threshold rule above every run in cropland, tree cover and grass and shrub, the groups with 10,000 water pixels or more")
+    c.text(f"(recall {f(th[filt_v]['permanent water']['recall'], 3)} against {f(th[raw_v]['permanent water']['recall'], 3)})", "Yagi: the threshold rule's rivers and lakes, filtered")
+    c.text(f"({f(th[filt_v]['flooded area recall'], 3)} against {f(th[raw_v]['flooded area recall'], 3)})", "Yagi: the threshold rule's flooded area, filtered")
+    c.text(f"(at most {f(max(runs_(raw_v)), 2)}, against {f(th[raw_v]['all']['iou'], 2)} for the threshold)", "abstract: the Yagi scene as fetched")
+    c.text(f"closed only part of the gap (at most {f(max(runs_(filt_v)), 2)})", "abstract: the Yagi scene filtered")
+    up = {m: [yn[m][sd][filt_v]["all"]["iou"] > yn[m][sd][raw_v]["all"]["iou"] for sd in yn[m]] for m in nets_}
+    c.true(not all(all(v) for v in up.values()), "H9 failed: filtering did not raise every network's IoU with every seed")
+    c.true(sum(not x for x in up["scalematched_unet"]) == 2 and sum(not x for x in up["foundation_decur"]) == 2
+           and sum(not x for x in up["foundation_softcon"]) == 1
+           and all(all(up[m]) for m in nets_ if m not in ("scalematched_unet", "foundation_decur", "foundation_softcon")),
+           "Yagi: lower after filtering with two seeds of the wide U-Net, two of DeCUR and one of SoftCon, and no other run")
+    n_up = sum(sum(v) for v in up.values())
+    c.text(f"raised the IoU in {n_up} of the {3 * len(nets_)} runs", "Yagi: runs whose IoU filtering raised")
+    best_run = max(runs_(raw_v) + runs_(filt_v))
+    c.text(f"came within {f(th[raw_v]['all']['iou'] - best_run, 2)} of the threshold rule", "Yagi: no run near the threshold rule")
+    c.text(f"against at most {f(best_run, 3)} for any run", "Discussion: the best run on the Yagi scene")
+    c.true(min(nets_, key=lambda m: ym(m, raw_v, "iou")) == "foundation_imagenet"
+           and max(nets_, key=lambda m: ym(m, filt_v, "iou")) == "foundation_imagenet",
+           "the ImageNet control the weakest network unfiltered and the strongest filtered")
+    c.text(f"the weakest network on the scene as fetched ({f(ym('foundation_imagenet', raw_v, 'iou'), 3)}), was the strongest on "
+           f"the filtered scene ({f(ym('foundation_imagenet', filt_v, 'iou'), 3)})", "Yagi: the ImageNet control unfiltered and filtered")
+    c.text(f"lowered the threshold rule's own IoU to {f(th[filt_v]['all']['iou'], 3)}", "Yagi: the threshold rule filtered")
+    c.true(th[filt_v]["flooded area recall"] < th[raw_v]["flooded area recall"], "the filtered threshold rule lost flooded area")
+    tr_ = [yt(m, raw_v, "flood traces mapped as water") for m in nets_]
+    c.text(f"the threshold rule mapped {pct(th[raw_v]['flood traces mapped as water'])} of those traces as water and the networks {pct(min(tr_))} to {pct(max(tr_))}, "
+           f"against {pct(min(fa))} to {pct(max(fa))} of the dry pixels", "Yagi: flood traces mapped as water")
+    cut = [1 - ym(m, filt_v, "false_alarm_rate") / ym(m, raw_v, "false_alarm_rate") for m in nets_
+           if ym(m, filt_v, "false_alarm_rate") < ym(m, raw_v, "false_alarm_rate")]
+    c.text(f"lowered the false alarm rate of {words[len(cut)]} of the {words[len(nets_)]} networks, by {pct(min(cut))} to {pct(max(cut))}",
+           "Discussion: the fall of the false alarm rate after filtering")
+    ratio = [yk["k1"][b]["7"] / tr7[b]["7"] for b in ("VV", "VH")]
+    c.true(all(3.5 < r < 5 for r in ratio), "the scene's local CV about four times that of the training chips, in VV and in VH")
 
     # Section 2: the map of the flood events (events_map.json), by rough boxes of longitude and latitude
     ks, usf = ev["kuro_siwo"], ev["urbansarfloods"]

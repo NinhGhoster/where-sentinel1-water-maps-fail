@@ -1,3 +1,92 @@
+commit b8db9b9, 2026-12-15
+
+diff --git a/empirical_paper/PREREGISTRATION.md b/empirical_paper/PREREGISTRATION.md
+index 0bdc452..536720b 100644
+--- a/empirical_paper/PREREGISTRATION.md
++++ b/empirical_paper/PREREGISTRATION.md
+@@ -399,3 +399,82 @@ again, after reading the diagnostic (`results/label3_diagnostic.json`).
+   invalid pixel), stand; their maps are drawn again from the retrained networks.
+   The saliency examples are again the first six chips the analysis reads.
+ - **Unchanged.** DFC2020, which holds no unlabelled value, and UrbanSARFloods.
++
++**2026-12-15, four additions, written before any of them had been run.** After the
++desk rejection by Remote Sensing of Environment (2026-12-09), a search of the
++literature found studies close to this one: Biswas et al. (2026, preprint) measured
++Kuro Siwo's speckle filtering as a local coefficient of variation of 0.154 against
++0.437 for unfiltered Sentinel-1 images and recovered much of a failed transfer by
++multilooking; GEOID-Flood (Chiriaco et al., 2026, preprint) found an SSL4EO-S12
++ResNet-50 no better than an ImageNet one. The first author asked for the four
++analyses below (2026-12-15). Each is fixed here, with its scripts committed beside
++this amendment, before it is run; nothing already reported changes. The Slurm cluster cannot
++be reached, so all of them run on the PBS cluster.
++
++- **Classical rules by setting (H7).** Two rules without learnt features
++  (`src/classical.py`), each reading one polarisation of the backscatter in dB: a
++  *threshold* on the post-event image, and a *change rule*, water where the
++  post-event image is below a threshold or fell by more than a second threshold
++  from the pre-event image SL1 (the image torchgeo loads by default). Each rule's
++  parameters are those that maximise the pooled IoU of water over the valid pixels
++  of the 3,118 training chips of the 15 training events, searched exhaustively
++  over thresholds 0.1 dB apart (the change rule 0.25 dB apart, both thresholds
++  jointly); the polarisation, VV or VH, is the one with the higher IoU on the 794
++  validation chips; the held-out events are then scored once, by setting and event,
++  as the networks were (`scripts/fit_classical.py`, `scripts/eval_stratified.py
++  --rules`). **H7 (exploratory):** each rule's two lowest IoUs, among the settings
++  that meet the support threshold, are in built-up land and on steep terrain, as
++  every network's were. How much each network adds to the rules in each setting is
++  reported without a hypothesis.
++- **An ImageNet control (H8).** `foundation_imagenet`: the ResNet-50 U-Net whose
++  encoder starts from the ImageNet weights that segmentation-models-pytorch 0.5.0
++  distributes (its pinned revision of `smp-hub/resnet50.imagenet`; first layer
++  mapped onto VV and VH by smp), trained on the event-held-out split with seeds 0
++  to 2 exactly as the other six ResNet-50 runs were (the PBS cluster H200, bfloat16, same
++  settings and stopping rule; weights recorded with their SHA-256 by
++  `scripts/fetch_imagenet_weights.py`). **H8:** Sentinel-1 pretraining adds to an
++  ImageNet start if the MoCo network scores a higher pooled held-out IoU than
++  `foundation_imagenet` with every seed (paired by seed); the ImageNet start is
++  as good if it scores at least as high with every seed; otherwise H8 is
++  undecided. Reported without a hypothesis: the ImageNet network against the
++  priors control and the baseline, by setting and event, and on the Typhoon Yagi
++  scene. Any run whose validation score sits at 0.000 is a failure to report.
++- **Typhoon Yagi against a reference, unfiltered and with matched speckle (H9).**
++  The reference is Copernicus EMS rapid mapping activation EMSR754, area 3
++  (Hanoi), delineation product version 1, whose flooded area and flood traces were
++  traced on a WorldView-2 image of 14 September 2024, 03:44 UTC, 29 hours after the
++  Sentinel-1 scene; the package is checked against its SHA-256
++  (`scripts/yagi_reference.py`). Water is the flooded area or ESA WorldCover 2021
++  permanent water (EMS maps the flood, not rivers and lakes); flood traces, ground
++  that may have been under water at the radar's pass, are left out of the scores;
++  pixels outside area 3, outside the WorldView-2 image or in its parts marked "Not
++  Analysed" are not scored. The speckle of the scene is matched to that of the
++  training chips by a rule fixed now and applied before any network sees the
++  filtered scene (`scripts/speckle_stats.py`): the boxcar filter of k x k pixels in
++  linear power, k in 3, 5, 7, 9, 11 (or none), whose median local coefficient of
++  variation (7 x 7 windows of valid pixels, linear power, post-event image) lies
++  closest to that of the 3,118 training chips, averaging VV and VH. Every
++  held-out-event network (eight configurations, three seeds) and the threshold rule
++  are applied to the unfiltered and the filtered scene as the deployment check
++  applied them (tiles of 224 pixels, each standardised; whole tiles only), and
++  scored against the reference: IoU, F1, precision, recall and false alarm rate,
++  pooled and per WorldCover group (a group with fewer than 10,000 reference water
++  pixels is reported, not interpreted), with the share of flood traces and of the
++  scene mapped as water (`scripts/yagi_emsr754_eval.py`). **H9:** for each of the
++  eight networks, with every seed, the IoU against the reference is higher on the
++  filtered scene than on the unfiltered one. If the rule chooses no filter, H9 is
++  not tested.
++- **Event-level uncertainty.** A second scoring pass of every held-out-event network
++  and of both rules counts each setting within each event (`scripts/eval_stratified.py
++  --by-event`, CPU, float32), written to separate files; the existing `_strata.json`
++  files are not replaced, and the pass's totals are compared with them. An exact
++  bootstrap over the five held-out events (all 3,125 equally likely resamples with
++  replacement; per resample, each run's IoU from the counts summed over the drawn
++  events, networks averaged over seeds, effects paired by seed as registered) gives
++  the 2.5th to 97.5th percentiles and the probability above zero of every network's
++  IoU by setting, of the setting contrasts (cropland minus built-up, cropland minus
++  steep) and of the effects; the pooled effects are also given with each event left
++  out in turn, and per event (`scripts/event_uncertainty.py`). No hypothesis: it
++  qualifies the statements already made.
++
++The manuscript is to be shortened for IEEE JSTARS; that changes no analysis.
 commit 2e7138e, 2026-11-16
 
 diff --git a/empirical_paper/PREREGISTRATION.md b/empirical_paper/PREREGISTRATION.md

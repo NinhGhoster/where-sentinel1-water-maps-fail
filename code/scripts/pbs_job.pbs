@@ -17,6 +17,10 @@
 #PBS -l wd
 #PBS -N s1flood
 source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+# GPU nodes have no internet: pretrained weights come from the caches the copy queue
+# filled (torch hub for the Sentinel-1 encoders; Hugging Face for the ImageNet control,
+# scripts/fetch_imagenet_job.pbs, 2026-12-15)
+export HF_HUB_OFFLINE=1
 DATA="${DATA:-cb_flood_events}"
 case "$DATA" in
   flood_s1*|cb_flood*) F=$(unpack_flood_s1); CFG=$(job_config flood_s1="$F") ;;

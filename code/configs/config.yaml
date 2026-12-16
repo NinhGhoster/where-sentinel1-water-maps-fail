@@ -33,6 +33,7 @@ models:
   foundation_fullft:  {arch: foundation, encoder: resnet50, pretrained: true,  lora: false}   # S1 priors + full FT
   foundation_softcon: {arch: foundation, encoder: resnet50, pretrained: true, lora: false, weights: softcon}  # robustness: SoftCon
   foundation_decur:   {arch: foundation, encoder: resnet50, pretrained: true, lora: false, weights: decur}    # robustness: DeCUR
+  foundation_imagenet: {arch: foundation, encoder: resnet50, pretrained: true, lora: false, weights: imagenet}  # ImageNet control (2026-12-15): the same architecture from ImageNet weights
 
 # UrbanSARFloods (Zhao et al., 2024): flooded open vs flooded urban areas.
 urbansarfloods:

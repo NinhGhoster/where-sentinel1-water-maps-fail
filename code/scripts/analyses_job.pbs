@@ -1,0 +1,50 @@
+#!/bin/bash
+# The CPU analyses added on 2026-12-15 (PREREGISTRATION.md, amendment of that day),
+# in float32 on the PBS cluster's normal queue. STEPS names them, in order:
+#   test      scripts/test_new_modules.py
+#   fit       scripts/fit_classical.py: the two rules, fitted on the training events
+#   speckle   scripts/speckle_stats.py: speckle of the chips and of the Yagi scene,
+#             and the boxcar window that matches them
+#   rules     scripts/eval_stratified.py --rules: the rules on the held-out events,
+#             by setting and event (_strata.json) and by event and setting (_by_event)
+#   byevent   scripts/eval_stratified.py --by-event: every network with a checkpoint
+#             (MODEL limits it to one network)
+#   strata    scripts/eval_stratified.py: the _strata.json files of MODEL
+#   yagi      scripts/yagi_emsr754_eval.py: every network and the threshold rule on the
+#             Yagi scene, unfiltered and filtered, against EMSR754
+#   uncertainty   scripts/event_uncertainty.py
+#   summary   scripts/collect_results.py: summary_clean.json in RESULTS_DIR (default results/), on
+#             the PBS cluster while the Slurm cluster cannot be reached; it reads only the results files, so RESULTS_DIR
+#             must hold every run's (a copy of the Mac's empirical_paper/results/)
+#   qsub -v STEPS="test fit speckle rules byevent" scripts/analyses_job.pbs
+#PBS -P PBS_PROJECT
+#PBS -q normal
+#PBS -l ncpus=48
+#PBS -l mem=190GB
+#PBS -l walltime=08:00:00
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l jobfs=200GB
+#PBS -l wd
+#PBS -N analyses
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+F=$(unpack_flood_s1)
+CFG=$(job_config flood_s1="$F")
+cd "$V/code"
+export OMP_NUM_THREADS=${PBS_NCPUS:-1} MKL_NUM_THREADS=${PBS_NCPUS:-1}
+for step in ${STEPS:?give STEPS}; do
+  echo "=== $step $(date -Is)"
+  case "$step" in
+    test)        python scripts/test_new_modules.py ;;
+    fit)         python scripts/fit_classical.py --config "$CFG" ;;
+    speckle)     python scripts/speckle_stats.py --config "$CFG" ;;
+    rules)       python scripts/eval_stratified.py --config "$CFG" --data cb_flood_events --rules results/classical_fit.json
+                 python scripts/eval_stratified.py --config "$CFG" --data cb_flood_events --rules results/classical_fit.json --by-event ;;
+    byevent)     python scripts/eval_stratified.py --config "$CFG" --data cb_flood_events --by-event ${MODEL:+--model "$MODEL"} ;;
+    strata)      python scripts/eval_stratified.py --config "$CFG" --data cb_flood_events --model "${MODEL:?give MODEL}" ;;
+    yagi)        python scripts/yagi_emsr754_eval.py --config "$CFG" ;;
+    uncertainty) python scripts/event_uncertainty.py --results results ;;
+    summary)     python scripts/collect_results.py --config "$(job_config flood_s1="$F" results="${RESULTS_DIR:-results}")" ;;
+    *)           echo "unknown step $step" >&2; exit 1 ;;
+  esac
+done
+echo "=== done $(date -Is)"

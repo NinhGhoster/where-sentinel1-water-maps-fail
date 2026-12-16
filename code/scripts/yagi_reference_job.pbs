@@ -1,0 +1,16 @@
+#!/bin/bash
+# Reference water map of the Typhoon Yagi scene from Copernicus EMS EMSR754, area 3
+# (scripts/yagi_reference.py; PREREGISTRATION.md, 2026-12-15). Needs internet: copyq.
+#   qsub scripts/yagi_reference_job.pbs
+#PBS -P PBS_PROJECT
+#PBS -q copyq
+#PBS -l ncpus=1
+#PBS -l mem=16GB
+#PBS -l walltime=00:45:00
+#PBS -l jobfs=40GB
+#PBS -l storage=scratch/PBS_PROJECT
+#PBS -l wd
+#PBS -N yagi_ref
+source /scratch/PBS_PROJECT/PBS_USER/vinuni/code/scripts/env.sh
+cd "$V/code"
+python scripts/yagi_reference.py

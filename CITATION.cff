@@ -11,16 +11,18 @@ authors:
 license: MIT
 repository-code: "https://github.com/NinhGhoster/where-sentinel1-water-maps-fail"
 keywords:
-  - Sentinel-1
+  - deep learning
   - flood mapping
-  - urban floods
+  - image segmentation
+  - interferometric coherence
   - land cover
-  - foundation models
-  - pretraining
+  - Sentinel-1
+  - synthetic aperture radar
+  - transfer learning
 date-released: "2026-11-27"
 preferred-citation:
   type: article
-  title: "Where Sentinel-1 water maps fail on unseen flood events: land cover, terrain, input and pretraining"
+  title: "Land cover, water edges and input limit Sentinel-1 flood mapping on unseen events more than pretraining or network size"
   authors:
     - family-names: Nguyen
       given-names: Ha-Ninh
@@ -29,4 +31,4 @@ preferred-citation:
     - family-names: Nguyen-Ngoc
       given-names: Doanh
   year: 2026
-  notes: "Submitted to Remote Sensing of Environment"
+  notes: "Manuscript under review"

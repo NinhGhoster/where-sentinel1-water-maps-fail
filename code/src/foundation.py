@@ -34,7 +34,23 @@ def build_seg_model(encoder="resnet50", pretrained=True, in_channels=2, classes=
 
     roles: for an input other than VV, VH, the polarisation of each channel
     ("vv", "vh" or None); the pretrained first layer is mapped onto it by
-    inputs.inflate_conv instead of being left at random."""
+    inputs.inflate_conv instead of being left at random.
+
+    weights="imagenet" (the ImageNet control, PREREGISTRATION.md 2026-12-15): the
+    encoder starts from the ImageNet weights that segmentation-models-pytorch
+    distributes (smp-hub/resnet50.imagenet at the revision smp 0.5.0 pins), and smp
+    maps their three-channel first layer onto the two channels as it does for any
+    input (patch_first_conv: VV takes the red filters and VH the green, both times
+    3/2). Only for VV, VH input; GPU nodes read the weights from the cache that
+    scripts/fetch_imagenet_weights.py fills (HF_HUB_OFFLINE=1)."""
+    if pretrained and weights == "imagenet":
+        if roles is not None or in_channels != 2:
+            raise ValueError("the ImageNet control is defined for the two-channel VV, VH input only")
+        model = smp.Unet(encoder_name=encoder, encoder_weights="imagenet",
+                         in_channels=in_channels, classes=classes)
+        print(f"foundation: {encoder} encoder from smp's ImageNet weights, first layer mapped onto "
+              f"{in_channels} channels by smp")
+        return model
     model = smp.Unet(encoder_name=encoder, encoder_weights=None,
                      in_channels=in_channels, classes=classes)
     if pretrained:

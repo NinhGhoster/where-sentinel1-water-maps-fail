@@ -27,6 +27,13 @@ writes results/summary_clean.json:
               the saliency analysis and the Typhoon Yagi check over the seeds
               run (seeds 1 and 2 added on 2026-10-14)
 
+Added on 2026-12-15 (PREREGISTRATION.md, amendment of that day), before any of
+its runs had finished: the ImageNet control (foundation_imagenet) among the
+pretrained networks; per task, the MoCo network minus the ImageNet one and H8;
+per setting, the two classical rules (results/<rule>_cb_flood_events_strata.json)
+and H7; and yagi_emsr754, the Typhoon Yagi scene against EMSR754
+(results/yagi_emsr754_eval.json) per network and version, with H9.
+
 Nothing is rounded here; the paper rounds when it quotes.
 """
 import argparse
@@ -35,7 +42,8 @@ import json
 import os
 import statistics as st
 
-PRETRAINED = ("foundation_fullft", "foundation_lora", "foundation_softcon", "foundation_decur")
+PRETRAINED = ("foundation_fullft", "foundation_lora", "foundation_softcon", "foundation_decur", "foundation_imagenet")
+RULES = ("threshold", "change")                  # the classical rules (2026-12-15)
 SUPPORT = 10_000                                  # water pixels; registered threshold
 FLOODS = {"open flood": 1, "urban flood": 2}      # UrbanSARFloods class indices
 
@@ -285,7 +293,25 @@ def main():
                    for s in seeds if test_iou(data, m, s) is not None and test_iou(data, "baseline_unet", s) is not None]
             if per:
                 eff[f"versus baseline ({m})"] = mean_sd(per)
+        for m in PRETRAINED[:-1]:                 # each Sentinel-1 encoder against the ImageNet start (2026-12-15)
+            per = [test_iou(data, m, s) - test_iou(data, "foundation_imagenet", s)
+                   for s in seeds if test_iou(data, m, s) is not None
+                   and test_iou(data, "foundation_imagenet", s) is not None]
+            if per:
+                eff[f"versus ImageNet ({m})"] = mean_sd(per)
         effects[data] = eff
+
+    # H8 (2026-12-15): MoCo against the ImageNet start on the held-out events, paired by seed
+    h8 = (effects.get("cb_flood_events") or {}).get("versus ImageNet (foundation_fullft)")
+    h8_out = None
+    if h8 and h8["n"] == len(seeds):
+        v = h8["values"]
+        h8_out = {"MoCo minus ImageNet": h8,
+                  "outcome": ("Sentinel-1 pretraining adds to the ImageNet start" if all(x > 0 for x in v) else
+                              "the ImageNet start is as good" if all(x <= 0 for x in v) else "undecided"),
+                  "every MoCo run above every ImageNet run": (
+                      min(test_iou("cb_flood_events", "foundation_fullft", s) for s in seeds)
+                      > max(test_iou("cb_flood_events", "foundation_imagenet", s) for s in seeds))}
 
     # strata of the held-out events
     strata = {}
@@ -305,7 +331,16 @@ def main():
                     if iou("scalematched_unet", sd) is not None and iou("baseline_unet", sd) is not None]
             row["pretraining (foundation_fullft)"] = mean_sd(pre)
             row["size"] = mean_sd(size)
+            for a, b, key in (("foundation_imagenet", "control_scratch", "pretraining (foundation_imagenet)"),
+                              ("foundation_fullft", "foundation_imagenet", "MoCo minus ImageNet")):
+                per = [iou(a, sd) - iou(b, sd) for sd in seeds if iou(a, sd) is not None and iou(b, sd) is not None]
+                if per:
+                    row[key] = mean_sd(per)
             strata[s] = row
+        rules = {r: json.load(open(p))["strata"] for r in RULES
+                 if os.path.exists(p := os.path.join(rdir, f"{r}_cb_flood_events_strata.json"))}
+        for s, row in strata.items():         # the classical rules, no seeds (2026-12-15)
+            row["rules"] = {r: st_[s]["iou"] for r, st_ in rules.items() if s in st_}
 
     hyp = {}
     if strata:
@@ -320,6 +355,21 @@ def main():
         hyp["size effect not positive beyond its SD in any supported setting"] = {
             "settings": rows,
             "holds": all(r["mean"] is None or r["sd"] is None or r["mean"] <= r["sd"] for r in rows.values())}
+        # H7 (2026-12-15, exploratory): each rule's two lowest IoUs among the supported land cover
+        # and terrain settings are in built-up land and on steep terrain
+        settings = [s for s, r in strata.items() if r["meets_support"] and s != "all" and not s.startswith("event ")]
+        h7 = {}
+        for r in RULES:
+            v = {s: strata[s].get("rules", {}).get(r) for s in settings}
+            if any(x is None for x in v.values()):
+                continue
+            low = sorted(v, key=v.get)[:2]
+            h7[r] = {"two lowest": low, "iou": v, "holds": set(low) == {"built-up", steep}}
+        if h7:
+            hyp["H7 each rule's two lowest settings are built-up land and steep terrain"] = {
+                "rules": h7, "holds": all(x["holds"] for x in h7.values()) if len(h7) == len(RULES) else None}
+    if h8_out:
+        hyp["H8 MoCo against the ImageNet start on the held-out events"] = h8_out
 
     extra = {}
     for name in ("xai_saliency_cb_flood_events_s0.json", "nv_yagi_cb_flood_events.json"):
@@ -356,6 +406,37 @@ def main():
             "share of scene": {g: v["share_of_scene"] for g, v in groups.items()},
             "mapped as water": {g: {m: mean_sd([yl[s]["groups"][g]["mapped_as_water"][m] for s in sl]) for m in ms}
                                 for g in groups}}
+
+    # Typhoon Yagi against EMSR754, unfiltered and with matched speckle (2026-12-15)
+    ye = load("yagi_emsr754_eval.json")
+    if ye:
+        versions = ye["versions"]
+        measures = ("iou", "f1", "precision", "recall", "false_alarm_rate")
+        nets = {}
+        for m, per_seed in ye["networks"].items():
+            ss = sorted(per_seed)
+            nets[m] = {v: {"all": {k: mean_sd([per_seed[s][v]["all"][k] for s in ss]) for k in measures},
+                           "groups": {g: {k: mean_sd([per_seed[s][v][g][k] for s in ss]) for k in measures}
+                                      for g in per_seed[ss[0]][v] if isinstance(per_seed[ss[0]][v][g], dict)
+                                      and g != "all"},
+                           "share of scored tiles mapped as water": mean_sd(
+                               [per_seed[s][v]["share of scored tiles mapped as water"] for s in ss]),
+                           "flood traces mapped as water": mean_sd(
+                               [per_seed[s][v]["flood traces mapped as water"] for s in ss]),
+                           "flooded area recall": mean_sd([per_seed[s][v]["flooded area recall"] for s in ss])}
+                       for v in versions}
+            nets[m]["seeds"] = ss
+        h9 = None
+        if len(versions) == 2:
+            raw, filt = versions
+            rows = {m: [ye["networks"][m][s][filt]["all"]["iou"] - ye["networks"][m][s][raw]["all"]["iou"]
+                        for s in sorted(ye["networks"][m])] for m in ye["networks"]}
+            h9 = {"filtered minus unfiltered IoU, per seed": rows,
+                  "holds": all(len(v) == len(seeds) and all(x > 0 for x in v) for v in rows.values())
+                  and len(rows) == len(cfg["models"])}
+        extra["yagi_emsr754"] = {"boxcar_k": ye["boxcar_k"], "versions": versions, "networks": nets,
+                                 "threshold": ye["threshold"], "region_pixels": ye["region_pixels"],
+                                 "water_pixels": ye["water_pixels"], "H9 filtered above unfiltered, every network and seed": h9}
 
     out = {"runs": [runs[k] for k in sorted(runs)], "networks": networks, "effects": effects,
            "strata": strata, "hypotheses": hyp, "support_threshold_water_pixels": SUPPORT,
