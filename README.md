@@ -2,7 +2,7 @@
 
 Code and registered hypotheses of the study
 
-> Nguyen, H.-N., Bui, V.-L., Nguyen-Ngoc, D. (2026). Land cover, water edges and input limit Sentinel-1
+> Nguyen, H.-N., Bui, V.-L., Nguyen-Ngoc, D. (2026). Land cover, slope and input limit Sentinel-1
 > flood mapping on unseen events more than pretraining or network size. Manuscript under review.
 
 The results files of every run, the derived data and the trained weights are archived on figshare and
@@ -29,7 +29,7 @@ map EMSR754, as fetched and with its speckle matched to that of the training chi
 | `PREREGISTRATION_history.txt` | Every change to `PREREGISTRATION.md`, with the commit and date of each, from the project's version control |
 | `code/src/` | Networks (`models.py`, `foundation.py`, `build.py`), inputs, data loaders, training (`train.py`), losses, metrics, land cover and slope strata (`strata.py`), the classical rules (`classical.py`) and the local coefficient of variation that measures speckle (`speckle.py`) |
 | `code/scripts/` | The job scripts that ran the study, for a PBS cluster (`*.pbs`) and a Slurm cluster (`slurm/*.slurm`), and the Python scripts they call: downloads (each file checked against its checksum), training, scores by setting (`eval_stratified.py`), UrbanSARFloods scoring, the attribution analysis, the classical rules (`fit_classical.py`), the speckle statistics (`speckle_stats.py`), the Typhoon Yagi check against EMSR754 (`yagi_reference.py`, `yagi_emsr754_eval.py`), the bootstrap over events (`event_uncertainty.py`), the summary (`collect_results.py`) and `check_numbers.py`, which checks every table cell and quoted number of the paper against the results files |
-| `code/configs/config.yaml` | Paths, models, seeds, UrbanSARFloods bands and the support threshold of the scores by setting |
+| `code/configs/config.yaml` | Paths, models, seeds and UrbanSARFloods bands (the support threshold of the scores by setting, 10,000 water pixels, is set in `code/scripts/collect_results.py`) |
 | `code/figures/` | The scripts that draw the paper's figures |
 | `code/requirements-pbs.txt` | The pinned Python environment (Python 3.11.7) |
 
@@ -58,7 +58,9 @@ The figshare record holds what this code reads and writes beyond the public data
    from their authors and are not redistributed here; `fetch_imagenet_job.pbs` fetches the ImageNet
    ResNet-50 weights at the revision segmentation-models-pytorch pins, and `yagi_reference_job.pbs`
    the EMSR754 product of the Copernicus Emergency Management Service.
-3. **Training and scoring.** `code/scripts/submit_ks_matrix.sh` submits the Kuro Siwo runs (NVIDIA H200),
+3. **Training and scoring.** `code/scripts/submit_ks_matrix.sh` submits 36 of the Kuro Siwo runs (NVIDIA H200), and
+   `qsub -v MODEL=foundation_imagenet,DATA=cb_flood_events,SEED=<0|1|2> code/scripts/pbs_job.pbs` the three
+   ImageNet-initialised runs;
    `code/scripts/slurm/submit_runs.sh` the UrbanSARFloods and DFC2020 runs (NVIDIA L40S and A100), all
    in bfloat16. `strata_eval_job.pbs` computes the scores by land cover and slope, and `analyses_job.pbs`
    (`STEPS="fit speckle rules byevent yagi uncertainty"`) the classical rules, the speckle statistics,

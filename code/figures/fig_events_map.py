@@ -51,7 +51,7 @@ NAMES = {"275": ("Croatia", 4, 4, "left", "bottom"), "277": ("Turkey", 4, -4, "l
          "1111006": ("Madagascar", 5, 0, "left", "center"),
          "20210727_Weihui": ("Weihui", 5, 2, "left", "bottom"), "20231201_Jubba": ("Jubba", 5, 0, "left", "center"),
          "20230609_NovaKakhovka": ("Nova Kakhovka", -4, 4, "right", "bottom"),
-         "yagi": ("Hanoi", -5, -2, "right", "top")}
+         "yagi": ("Hanoi", 5, 0, "left", "center")}
 
 
 def land_patch(geoms, tf, **kw):

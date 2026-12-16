@@ -22,7 +22,7 @@ keywords:
 date-released: "2026-11-27"
 preferred-citation:
   type: article
-  title: "Land cover, water edges and input limit Sentinel-1 flood mapping on unseen events more than pretraining or network size"
+  title: "Land cover, slope and input limit Sentinel-1 flood mapping on unseen events more than pretraining or network size"
   authors:
     - family-names: Nguyen
       given-names: Ha-Ninh

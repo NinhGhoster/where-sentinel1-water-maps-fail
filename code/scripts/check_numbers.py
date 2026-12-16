@@ -200,15 +200,15 @@ def main():
         c.true(ewp(e, k) == max(ewp(x, k) for x in ho) and ewp(e, k) > st[k]["water_pixels"] / 2,
                f"the {name} event holds most of the {k} water")
         parts.append(f"the {name} event {ewp(e, k):,} of the {st[k]['water_pixels']:,} {noun}")
-    c.text("The threshold counts pixels, not floods: " + parts[0].replace(" event ", " event holds ", 1) + ", " + ", ".join(parts[1:-1])
+    c.text("The support threshold counts pixels, not floods: " + parts[0].replace(" event ", " event holds ", 1) + ", " + ", ".join(parts[1:-1])
            + " and " + parts[-1], "4.1: the sparse settings rest largely on one event each")
     from itertools import product
     bw = [ewp(e, "built-up") for e in ho]
     below = sum(sum(d) < SUPPORT for d in product(bw, repeat=len(bw)))
     c.text(f"in {below:,} of the {len(bw) ** len(bw):,} resamples of the bootstrap (Section 3.4) built-up land holds fewer than {SUPPORT:,} water pixels",
            "4.1: resamples in which built-up land falls below the support threshold")
-    c.text("most of it in the Malagasy event", "Discussion: the bare ground mostly in Madagascar")
-    bu_share = [sbe[f"event {e} | built-up"]["pixels"] / sbe[f"event {e}"]["pixels"] for e in ho]
+    c.text("whose water lies mostly in the Malagasy event", "Discussion: the water over bare ground mostly in Madagascar")
+    bu_share = [e["land_cover_share"]["built-up"] for e in held["events"].values()]   # as Table 1 and Section 2 give it
     rng = lambda ks: span([st[k]["iou"][m]["mean"] for k in ks for m in COL.values()], 3)
     for ks in (["built-up"], ["steep (slope >= 10 deg)"], ["bare", "herbaceous wetland", "permanent water"],
                ["cropland"], ["grass and shrub"], ["tree cover"]):
@@ -332,8 +332,8 @@ def main():
     c.true(abs(d1 - min(mi["values"])) < 1e-9, "seed 1 gives the narrowest MoCo lead over ImageNet")
     c.text(f"by {pm(mi, 3)} but by only {f(d1, 4)} with seed 1", "H8: the narrowest seed")
     c.text(f"Held narrowly, by {f(d1, 4)} with one seed", "Table 2: H8")
-    c.text(f"MoCo encoder led the ImageNet start with every seed by only {f(mi['mean'], 3)}", "contribution 3: MoCo against ImageNet")
-    c.text(f"{f(mi['mean'], 3)} with every seed", "Discussion: MoCo against ImageNet")
+    c.text(f"MoCo encoder led the ImageNet start with every seed, by only {f(mi['mean'], 3)} on average", "contribution 3: MoCo against ImageNet")
+    c.text(f"{f(mi['mean'], 3)} on average and positive with every seed", "Discussion: MoCo against ImageNet")
     c.text(f"and ImageNet weights by {f(ein['mean'], 3)};", "abstract: the ImageNet gain")
     sci, dci = eff["versus ImageNet (foundation_softcon)"], eff["versus ImageNet (foundation_decur)"]
     c.true(all(v > 0 for v in sci["values"] + dci["values"]), "SoftCon and DeCUR above the ImageNet control with every seed")
@@ -412,7 +412,7 @@ def main():
     unc = load("event_uncertainty.json")
     from math import comb
     c.true(2 ** 3 == 8 and comb(6, 3) == 20, "three seeds agree by chance one time in eight; three runs above three, one in twenty")
-    c.text("all three seeds favour a given one by chance one time in eight, and every run of one lies above every run of the other one time in twenty",
+    c.text("all three seeds favour a given one by chance one time in eight, and every run of a given one lies above every run of the other one time in twenty",
            "3.4: chance agreement of three seeds")
     c.true(unc["consistency"] == "every event and setting total equals the _strata.json files",
            "the per-event pass reproduces the counts of the strata files")
@@ -682,7 +682,7 @@ def main():
     c.text(f"scored {f(th[raw_v]['all']['iou'], 3)} and mapped {pct(th[raw_v]['all']['false_alarm_rate'], 1)} of the dry pixels as water",
            "Yagi: the threshold rule unfiltered")
     ybu = th[raw_v]["built-up"]["pixels"] / ye["region_pixels"]
-    c.text(f"Built-up land made up {pct(ybu)} of the scored pixels, against at most {pct(max(bu_share), 1)} of any held-out event",
+    c.text(f"Built-up land made up {pct(ybu)} of the scored pixels, against at most {pct(max(bu_share), 1)} of any held-out event (Table 1)",
            "4.4: built-up share of the Yagi scene and of the held-out events")
     c.text(f"its city, which covers {pct(ybu)} of the scored pixels", "Discussion: built-up share of the Yagi scene")
     c.true(0.45 < ybu < 0.55, "Conclusions: about half of the Yagi scene built-up")
